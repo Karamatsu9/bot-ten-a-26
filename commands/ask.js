@@ -1,5 +1,5 @@
 const { SlashCommandBuilder } = require('discord.js');
-const { askGemini, splitMessage } = require('../utils/gemini');
+const { askGemini, splitMessage, startTypingLoop } = require('../utils/gemini');
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -31,6 +31,7 @@ module.exports = {
         const attachments = attachment ? [attachment] : [];
 
         await interaction.deferReply();
+        const stopTyping = startTypingLoop(interaction.channel);
 
         try {
             const userInfo = {
@@ -44,6 +45,8 @@ module.exports = {
 
             const fileBadge = attachment ? `\n> 📎 **Lampiran:** \`${attachment.name}\`` : '';
             const shortQuestion = question.length > 250 ? question.substring(0, 247) + '...' : question;
+
+            stopTyping();
 
             await interaction.editReply({
                 content: `> 💬 **Pertanyaan:** ${shortQuestion}${fileBadge}\n\n${chunks[0]}`
@@ -71,6 +74,8 @@ module.exports = {
             return interaction.editReply({
                 content: '❌ Terjadi kesalahan saat memproses pertanyaan atau filemu. Silakan coba lagi beberapa saat lagi.'
             });
+        } finally {
+            stopTyping();
         }
     }
 };

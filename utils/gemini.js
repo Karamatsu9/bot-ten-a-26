@@ -596,7 +596,26 @@ function splitMessage(text, maxLength = 1950) {
     return chunks;
 }
 
+/**
+ * Menjaga status mengetik Discord tetap aktif setiap 8 detik
+ * hingga fungsi stop() dipanggil (mencegah batas waktu 10 detik bawaan Discord)
+ */
+function startTypingLoop(channel, intervalMs = 8000) {
+    if (!channel || typeof channel.sendTyping !== 'function') {
+        return () => {};
+    }
+
+    channel.sendTyping().catch(() => {});
+
+    const timer = setInterval(() => {
+        channel.sendTyping().catch(() => {});
+    }, intervalMs);
+
+    return () => clearInterval(timer);
+}
+
 module.exports = {
     askGemini,
-    splitMessage
+    splitMessage,
+    startTypingLoop
 };

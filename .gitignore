@@ -20,3 +20,6 @@ Thumbs.db
 
 # Watsapp Announcements Bridge
 wa_auth/
+
+# Zip files
+*.zip

@@ -18,6 +18,14 @@ const DEFAULT_X_ACCOUNTS = [
     { username: 'Fun_Viral_Vids', note: 'Klip video lucu & viral' }
 ];
 
+// Mirror RSS publik sebagai jalur alternatif
+const X_RSS_MIRRORS = [
+    (user) => `https://xcancel.com/${encodeURIComponent(user)}/rss`,
+    (user) => `https://nitter.poast.org/${encodeURIComponent(user)}/rss`,
+    (user) => `https://nitter.privacyredirect.com/${encodeURIComponent(user)}/rss`,
+    (user) => `https://lightbrd.com/${encodeURIComponent(user)}/rss`
+];
+
 const DEFAULT_SUBREDDITS = [
     'memes',
     'dankmemes',
@@ -58,9 +66,15 @@ const REDDIT_SORTS = [
 const MAX_SEEN_POSTS = 250;
 const seenPostIds = new Set();
 
-// Cache timeline akun X selama 5 menit agar hemat request & RAM
-const X_CACHE_TTL_MS = 5 * 60 * 1000;
+// Cache daftar ID tweet per akun X selama 15 menit agar hemat request & RAM
+const X_CACHE_TTL_MS = 15 * 60 * 1000;
 const xTimelineCache = new Map();
+
+const BROWSER_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7',
+    'Accept-Language': 'en-US,en;q=0.9'
+};
 
 function markPostAsSeen(postKey) {
     if (!postKey) return;
@@ -107,6 +121,30 @@ function isDirectImageUrl(url) {
 }
 
 /**
+ * Mengekstrak ID status tweet milik username tertentu dari teks HTML/Markdown/XML
+ */
+function extractTweetIdsForUser(rawText, username) {
+    if (!rawText) return [];
+    const targetLower = username.toLowerCase();
+    const regex = /(?:x\.com|twitter\.com|xcancel\.com|fxtwitter\.com|vxtwitter\.com|nitter\.[a-z0-9.-]+)\/([a-zA-Z0-9_]{1,20})\/status\/(\d{15,22})/gi;
+
+    const seen = new Set();
+    const ids = [];
+    let match;
+
+    while ((match = regex.exec(rawText)) !== null) {
+        const handle = match[1].toLowerCase();
+        const statusId = match[2];
+        if (handle === targetLower && !seen.has(statusId)) {
+            seen.add(statusId);
+            ids.push(statusId);
+        }
+    }
+
+    return ids;
+}
+
+/**
  * Membaca daftar akun X dari config/xMemeAccounts.json (otomatis dibuat jika belum ada)
  */
 function getConfiguredXAccounts() {
@@ -126,11 +164,12 @@ function getConfiguredXAccounts() {
             .map(entry => {
                 if (typeof entry === 'string') {
                     const username = normalizeXUsername(entry);
-                    return username ? { username, note: '' } : null;
+                    return username ? { username, note: '', rssUrl: '' } : null;
                 }
                 if (entry && typeof entry === 'object') {
                     const username = normalizeXUsername(entry.username || entry.handle || entry.url);
-                    return username ? { username, note: entry.note || entry.description || '' } : null;
+                    const rssUrl = String(entry.rssUrl || entry.feedUrl || entry.rss || '').trim();
+                    return username ? { username, note: entry.note || entry.description || '', rssUrl } : null;
                 }
                 return null;
             })
@@ -144,99 +183,221 @@ function getConfiguredXAccounts() {
 }
 
 /**
- * Mengambil postingan bermedia dari timeline publik akun X
+ * Mengambil detail foto/video dari 1 tweet menggunakan API publik FxTwitter / VxTwitter
  */
-async function fetchTimelineFromX(username) {
-    const cleanUser = normalizeXUsername(username);
-    if (!cleanUser) return [];
-
-    const cacheKey = cleanUser.toLowerCase();
-    const cached = xTimelineCache.get(cacheKey);
-    if (cached && Date.now() - cached.fetchedAt < X_CACHE_TTL_MS && cached.items.length > 0) {
-        return cached.items;
-    }
-
+async function resolveTweetMediaDetails(username, tweetId) {
+    // 1. Coba api.fxtwitter.com
     try {
-        const syndicationUrl = `https://syndication.twitter.com/srv/timeline-profile/screen-name/${encodeURIComponent(cleanUser)}`;
-        const res = await fetch(syndicationUrl, {
-            signal: AbortSignal.timeout(8000),
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                'Accept-Language': 'en-US,en;q=0.9'
-            }
+        const fxUrl = `https://api.fxtwitter.com/${encodeURIComponent(username)}/status/${encodeURIComponent(tweetId)}`;
+        const res = await fetch(fxUrl, {
+            signal: AbortSignal.timeout(7000),
+            headers: { 'User-Agent': 'DiscordBot:ten-a-bot-discord:v1.3.0' }
         });
 
+        if (res.ok) {
+            const json = await res.json();
+            const tweet = json?.tweet;
+            if (tweet && !tweet.possibly_sensitive) {
+                const mediaAll = tweet.media?.all || [];
+                const videos = tweet.media?.videos || [];
+                const photos = tweet.media?.photos || [];
+
+                const hasVideo = videos.length > 0 || mediaAll.some(m => m.type === 'video' || m.type === 'gif');
+                const firstPhoto = photos[0]?.url || mediaAll.find(m => m.type === 'photo')?.url || '';
+
+                if (hasVideo || firstPhoto) {
+                    const authorHandle = tweet.author?.screen_name || username;
+                    return {
+                        source: 'x',
+                        id: tweetId,
+                        username: authorHandle,
+                        displayName: tweet.author?.name || authorHandle,
+                        avatarUrl: tweet.author?.avatar_url || null,
+                        caption: String(tweet.text || '').replace(/https:\/\/t\.co\/\w+/g, '').replace(/\s+/g, ' ').trim(),
+                        isVideo: hasVideo,
+                        imageUrl: firstPhoto,
+                        postLink: `https://x.com/${authorHandle}/status/${tweetId}`,
+                        embedVideoUrl: `https://fxtwitter.com/${authorHandle}/status/${tweetId}`,
+                        likes: Number(tweet.likes) || 0
+                    };
+                }
+            }
+        }
+    } catch {
+        // Lanjut ke fallback vxtwitter
+    }
+
+    // 2. Fallback ke api.vxtwitter.com
+    try {
+        const vxUrl = `https://api.vxtwitter.com/${encodeURIComponent(username)}/status/${encodeURIComponent(tweetId)}`;
+        const res = await fetch(vxUrl, {
+            signal: AbortSignal.timeout(7000),
+            headers: { 'User-Agent': 'DiscordBot:ten-a-bot-discord:v1.3.0' }
+        });
+
+        if (res.ok) {
+            const tweet = await res.json();
+            if (tweet && !tweet.possiblySensitive && Array.isArray(tweet.media_extended) && tweet.media_extended.length > 0) {
+                const primary = tweet.media_extended[0];
+                const isVideo = primary.type === 'video' || primary.type === 'gif';
+                const authorHandle = tweet.user_screen_name || username;
+
+                return {
+                    source: 'x',
+                    id: tweetId,
+                    username: authorHandle,
+                    displayName: tweet.user_name || authorHandle,
+                    avatarUrl: tweet.user_profile_image_url || null,
+                    caption: String(tweet.text || '').replace(/https:\/\/t\.co\/\w+/g, '').replace(/\s+/g, ' ').trim(),
+                    isVideo,
+                    imageUrl: isVideo ? (primary.thumbnail_url || '') : (primary.url || ''),
+                    postLink: `https://x.com/${authorHandle}/status/${tweetId}`,
+                    embedVideoUrl: `https://fxtwitter.com/${authorHandle}/status/${tweetId}`,
+                    likes: Number(tweet.likes) || 0
+                };
+            }
+        }
+    } catch {
+        // Abaikan jika gagal
+    }
+
+    return null;
+}
+
+/**
+ * Jalur 1: Ambil ID tweet dari URL RSS kustom jika diisi di config/xMemeAccounts.json
+ */
+async function fetchIdsFromCustomRss(rssUrl, username) {
+    if (!rssUrl) return [];
+    try {
+        const res = await fetch(rssUrl, {
+            signal: AbortSignal.timeout(8000),
+            headers: BROWSER_HEADERS
+        });
+        if (!res.ok) return [];
+        const text = await res.text();
+        return extractTweetIdsForUser(text, username);
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * Jalur 2: Ambil ID tweet lewat proxy Jina Reader (melewati blokir IP datacenter)
+ */
+async function fetchIdsViaJinaProxy(username) {
+    const proxyTargets = [
+        `https://r.jina.ai/https://xcancel.com/${encodeURIComponent(username)}`,
+        `https://r.jina.ai/https://x.com/${encodeURIComponent(username)}`
+    ];
+
+    for (const targetUrl of proxyTargets) {
+        try {
+            const res = await fetch(targetUrl, {
+                signal: AbortSignal.timeout(10000),
+                headers: {
+                    'User-Agent': BROWSER_HEADERS['User-Agent'],
+                    'Accept': 'text/plain,text/markdown,*/*;q=0.8'
+                }
+            });
+            if (!res.ok) continue;
+
+            const text = await res.text();
+            const ids = extractTweetIdsForUser(text, username);
+            if (ids.length > 0) {
+                return ids;
+            }
+        } catch {
+            // Lanjut ke target berikutnya
+        }
+    }
+
+    return [];
+}
+
+/**
+ * Jalur 3: Ambil ID tweet lewat mirror RSS publik (Xcancel / Nitter)
+ */
+async function fetchIdsFromRssMirrors(username) {
+    for (const buildUrl of X_RSS_MIRRORS) {
+        try {
+            const res = await fetch(buildUrl(username), {
+                signal: AbortSignal.timeout(6000),
+                headers: BROWSER_HEADERS
+            });
+            if (!res.ok) continue;
+
+            const xml = await res.text();
+            const ids = extractTweetIdsForUser(xml, username);
+            if (ids.length > 0) {
+                return ids;
+            }
+        } catch {
+            // Coba mirror berikutnya
+        }
+    }
+
+    return [];
+}
+
+/**
+ * Jalur 4: Ambil ID tweet yang terindeks di pencarian web (DuckDuckGo HTML)
+ */
+async function fetchIdsFromSearchIndex(username) {
+    try {
+        const query = encodeURIComponent(`site:x.com/${username}/status`);
+        const res = await fetch(`https://html.duckduckgo.com/html/?q=${query}`, {
+            signal: AbortSignal.timeout(8000),
+            headers: BROWSER_HEADERS
+        });
         if (!res.ok) return [];
 
         const html = await res.text();
-        const match = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
-        if (!match) return [];
-
-        const nextData = JSON.parse(match[1]);
-        const entries = nextData?.props?.pageProps?.timeline?.entries || [];
-
-        const extracted = [];
-        for (const entry of entries) {
-            const rawTweet = entry?.content?.tweet;
-            if (!rawTweet) continue;
-
-            const tweet = rawTweet.retweeted_status || rawTweet;
-            if (tweet.possibly_sensitive) continue;
-
-            const mediaList = tweet.extended_entities?.media || tweet.entities?.media || [];
-            if (!Array.isArray(mediaList) || mediaList.length === 0) continue;
-
-            const primaryMedia = mediaList[0];
-            const mediaType = primaryMedia?.type;
-            if (mediaType !== 'photo' && mediaType !== 'video' && mediaType !== 'animated_gif') continue;
-
-            const tweetId = String(tweet.id_str || tweet.rest_id || '').trim();
-            if (!tweetId) continue;
-
-            const authorHandle = tweet.user?.screen_name || cleanUser;
-            const authorName = tweet.user?.name || authorHandle;
-            const authorAvatar = tweet.user?.profile_image_url_https || null;
-
-            // Bersihkan URL t.co di akhir caption agar tampilan rapi
-            const cleanCaption = String(tweet.full_text || tweet.text || '')
-                .replace(/https:\/\/t\.co\/\w+/g, '')
-                .replace(/\s+/g, ' ')
-                .trim();
-
-            const isVideo = mediaType === 'video' || mediaType === 'animated_gif';
-            const postLink = `https://x.com/${authorHandle}/status/${tweetId}`;
-            const embedVideoUrl = `https://fxtwitter.com/${authorHandle}/status/${tweetId}`;
-
-            extracted.push({
-                source: 'x',
-                id: tweetId,
-                username: authorHandle,
-                displayName: authorName,
-                avatarUrl: authorAvatar,
-                caption: cleanCaption,
-                isVideo,
-                imageUrl: primaryMedia.media_url_https || '',
-                postLink,
-                embedVideoUrl,
-                likes: Number(tweet.favorite_count) || 0
-            });
-        }
-
-        const limited = extracted.slice(0, 25);
-        if (limited.length > 0) {
-            if (xTimelineCache.size >= 15) {
-                const oldestCacheKey = xTimelineCache.keys().next().value;
-                xTimelineCache.delete(oldestCacheKey);
-            }
-            xTimelineCache.set(cacheKey, { fetchedAt: Date.now(), items: limited });
-        }
-
-        return limited;
-    } catch (err) {
-        console.warn(`[MEME][X] Gagal mengambil timeline @${cleanUser}:`, err.message);
+        const decodedHtml = decodeURIComponent(html.replace(/&amp;/g, '&'));
+        return extractTweetIdsForUser(decodedHtml, username);
+    } catch {
         return [];
     }
+}
+
+/**
+ * Mengambil daftar ID tweet kandidat untuk 1 akun X dari berbagai jalur
+ */
+async function discoverTweetIdsForAccount(accountObj) {
+    const { username, rssUrl } = accountObj;
+    const cacheKey = username.toLowerCase();
+    const cached = xTimelineCache.get(cacheKey);
+
+    if (cached && Date.now() - cached.fetchedAt < X_CACHE_TTL_MS && cached.ids.length > 0) {
+        return cached.ids;
+    }
+
+    let ids = [];
+
+    if (rssUrl) {
+        ids = await fetchIdsFromCustomRss(rssUrl, username);
+    }
+    if (ids.length === 0) {
+        ids = await fetchIdsViaJinaProxy(username);
+    }
+    if (ids.length === 0) {
+        ids = await fetchIdsFromRssMirrors(username);
+    }
+    if (ids.length === 0) {
+        ids = await fetchIdsFromSearchIndex(username);
+    }
+
+    const uniqueLimited = [...new Set(ids)].slice(0, 30);
+
+    if (uniqueLimited.length > 0) {
+        if (xTimelineCache.size >= 20) {
+            const oldestKey = xTimelineCache.keys().next().value;
+            xTimelineCache.delete(oldestKey);
+        }
+        xTimelineCache.set(cacheKey, { fetchedAt: Date.now(), ids: uniqueLimited });
+    }
+
+    return uniqueLimited;
 }
 
 /**
@@ -246,20 +407,38 @@ async function fetchMemeFromX(specificUsername = '') {
     const cleanSpecific = normalizeXUsername(specificUsername);
     const configured = getConfiguredXAccounts();
 
-    // Susun urutan kandidat akun yang akan dicoba
     let candidates = [];
     if (cleanSpecific) {
-        candidates = [cleanSpecific];
+        const found = configured.find(a => a.username.toLowerCase() === cleanSpecific.toLowerCase());
+        candidates = [found || { username: cleanSpecific, note: '', rssUrl: '' }];
     } else {
-        candidates = [...configured.map(a => a.username)].sort(() => Math.random() - 0.5);
+        candidates = [...configured].sort(() => Math.random() - 0.5);
     }
 
-    for (const username of candidates) {
-        const posts = await fetchTimelineFromX(username);
-        if (posts.length === 0) continue;
+    for (const accountObj of candidates) {
+        const tweetIds = await discoverTweetIdsForAccount(accountObj);
+        if (tweetIds.length === 0) {
+            console.warn(`[MEME][X] Tidak ada ID postingan ditemukan untuk @${accountObj.username}`);
+            continue;
+        }
 
-        const picked = pickUnseenOrFallback(posts, p => `x:${p.id}`);
-        if (picked) return picked;
+        // Coba hingga 5 kandidat tweet berbeda dari akun ini (melewati tweet yang hanya berisi teks tanpa foto/video)
+        const triedInThisTurn = new Set();
+        const maxAttempts = Math.min(5, tweetIds.length);
+
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            const remainingPool = tweetIds.filter(id => !triedInThisTurn.has(id));
+            if (remainingPool.length === 0) break;
+
+            const pickedId = pickUnseenOrFallback(remainingPool, id => `x:${id}`);
+            if (!pickedId) break;
+            triedInThisTurn.add(pickedId);
+
+            const resolvedMeme = await resolveTweetMediaDetails(accountObj.username, pickedId);
+            if (resolvedMeme) {
+                return resolvedMeme;
+            }
+        }
     }
 
     return null;
@@ -271,13 +450,12 @@ async function fetchMemeFromX(specificUsername = '') {
 async function fetchMemeFromSubreddit(subreddit) {
     const chosenSort = REDDIT_SORTS[Math.floor(Math.random() * REDDIT_SORTS.length)];
 
-    // 1. Endpoint JSON publik Reddit dengan mode acak (new / rising / top / hot)
     try {
         const redditUrl = `https://www.reddit.com/r/${encodeURIComponent(subreddit)}/${chosenSort.sort}.json?${chosenSort.query}&raw_json=1`;
         const res = await fetch(redditUrl, {
             signal: AbortSignal.timeout(8000),
             headers: {
-                'User-Agent': 'DiscordBot:ten-a-bot-discord:v1.1.0 (by /u/discord_bot)'
+                'User-Agent': 'DiscordBot:ten-a-bot-discord:v1.3.0 (by /u/discord_bot)'
             }
         });
 
@@ -308,10 +486,9 @@ async function fetchMemeFromSubreddit(subreddit) {
             }
         }
     } catch {
-        // Lanjut ke fallback API jika Reddit membatasi request
+        // Lanjut ke fallback API
     }
 
-    // 2. Fallback ke meme-api.com (mengambil batch 15 postingan agar bisa disaring duplikatnya)
     try {
         const fallbackRes = await fetch(`https://meme-api.com/gimme/${encodeURIComponent(subreddit)}/15`, {
             signal: AbortSignal.timeout(8000)
@@ -346,7 +523,6 @@ async function fetchMemeFromSubreddit(subreddit) {
 function buildMemeMessagePayload(meme, disabled = false) {
     const row = buildNextRow(disabled);
 
-    // Format khusus post X berbentuk Video/GIF agar autoplay di dalam embed Discord
     if (meme.source === 'x' && meme.isVideo) {
         const captionLine = meme.caption
             ? `> ${meme.caption.slice(0, 350)}\n`
@@ -364,7 +540,6 @@ function buildMemeMessagePayload(meme, disabled = false) {
         };
     }
 
-    // Format post X berbentuk Gambar
     if (meme.source === 'x') {
         const embed = new EmbedBuilder()
             .setColor(0x1DA1F2)
@@ -375,10 +550,13 @@ function buildMemeMessagePayload(meme, disabled = false) {
             })
             .setTitle('Lihat Postingan Asli di X ↗')
             .setURL(meme.postLink)
-            .setImage(meme.imageUrl)
             .setFooter({
                 text: `X (Twitter) • ❤️ ${meme.likes.toLocaleString('id-ID')} • @${meme.username}`
             });
+
+        if (meme.imageUrl) {
+            embed.setImage(meme.imageUrl);
+        }
 
         if (meme.caption) {
             embed.setDescription(meme.caption.slice(0, 1000));
@@ -391,7 +569,6 @@ function buildMemeMessagePayload(meme, disabled = false) {
         };
     }
 
-    // Format post Reddit
     const embed = new EmbedBuilder()
         .setColor(0xFF4500)
         .setTitle(String(meme.title).slice(0, 256))
@@ -419,9 +596,6 @@ function buildNextRow(disabled = false) {
     );
 }
 
-/**
- * Mengurai argumen dari prefix (!meme ...) atau slash command (/meme)
- */
 function resolveMemeRequest(input) {
     if (input && typeof input === 'object') {
         const source = input.source || 'random';
@@ -444,7 +618,6 @@ function resolveMemeRequest(input) {
         return { mode: 'reddit', target: '' };
     }
 
-    // Deteksi format @username, x/username, twitter/username, atau link x.com/username
     if (
         raw.startsWith('@') ||
         /^x\//i.test(raw) ||
@@ -455,15 +628,11 @@ function resolveMemeRequest(input) {
         return { mode: 'x', target: cleanedX, invalid: !cleanedX };
     }
 
-    // Selain itu anggap nama subreddit Reddit
     const cleanedSub = sanitizeSubreddit(raw);
     const isInvalid = !cleanedSub || cleanedSub.length < 2 || cleanedSub.length > 21;
     return { mode: 'reddit', target: cleanedSub, invalid: isInvalid };
 }
 
-/**
- * Mengambil 1 meme sesuai mode (random / x / reddit) dengan fallback otomatis
- */
 async function fetchNextMeme(request) {
     const pickRandomSubreddit = () =>
         request.target || DEFAULT_SUBREDDITS[Math.floor(Math.random() * DEFAULT_SUBREDDITS.length)];
@@ -476,7 +645,6 @@ async function fetchNextMeme(request) {
         return fetchMemeFromSubreddit(pickRandomSubreddit());
     }
 
-    // Mode Acak: 50% X, 50% Reddit (dengan fallback ke sumber lain jika salah satu gagal)
     const tryXFirst = Math.random() < 0.5;
     if (tryXFirst) {
         const xMeme = await fetchMemeFromX('');
@@ -489,9 +657,6 @@ async function fetchNextMeme(request) {
     }
 }
 
-/**
- * Mengirim meme beserta tombol interaktif untuk Slash maupun Prefix command
- */
 async function sendMemeReply(target, rawArg, userId, isSlash = false) {
     const request = resolveMemeRequest(rawArg);
 
@@ -513,7 +678,7 @@ async function sendMemeReply(target, rawArg, userId, isSlash = false) {
 
     if (!meme) {
         const notFoundMsg = request.mode === 'x'
-            ? `❌ Tidak dapat mengambil meme dari akun X ${request.target ? `**@${request.target}**` : 'yang terdaftar'} saat ini. Pastikan akun bersifat publik dan memiliki postingan foto/video.`
+            ? `❌ Tidak dapat mengambil meme dari akun X ${request.target ? `**@${request.target}**` : 'yang terdaftar'} saat ini. Coba beberapa saat lagi atau tambahkan \`rssUrl\` pada \`config/xMemeAccounts.json\`.`
             : `❌ Tidak dapat menemukan gambar meme (SFW) dari **r/${request.target || 'memes'}**. Pastikan nama subreddit benar dan bersifat publik.`;
         return isSlash ? target.editReply({ content: notFoundMsg }) : target.reply(notFoundMsg);
     }

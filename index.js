@@ -1,6 +1,7 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
 const { 
     Client, 
     Collection, 
@@ -8,11 +9,12 @@ const {
     ActivityType,
     EmbedBuilder,
     Events,
-    PermissionFlagsBits
+    PermissionFlagsBits,
+    Options
 } = require('discord.js');
 const storage = require('./utils/storage');
 const { sendPaginatedHelp } = require('./commands/help');
-const { askGemini, splitMessage } = require('./utils/gemini');
+const { askGemini, splitMessage, startTypingLoop } = require('./utils/gemini');
 const { 
     parseTimeWIB, 
     formatWIB, 
@@ -32,14 +34,41 @@ if (!process.env.DISCORD_TOKEN || process.env.DISCORD_TOKEN === 'your_bot_token_
     process.exit(1);
 }
 
-// Inisialisasi Client Discord dengan Intents yang dibutuhkan
+// Inisialisasi Client Discord dengan Intents yang dibutuhkan & pembatasan cache hemat RAM
 const client = new Client({
     intents: [
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.MessageContent,
         GatewayIntentBits.GuildMembers // Diperlukan untuk mendeteksi member baru bergabung (Welcome Message)
-    ]
+    ],
+    makeCache: Options.cacheWithLimits({
+        ...Options.DefaultMakeCacheSettings,
+        MessageManager: 10,
+        GuildMemberManager: {
+            maxSize: 50,
+            keepOverLimit: member => member.id === member.client.user.id
+        },
+        UserManager: {
+            maxSize: 50,
+            keepOverLimit: user => user.id === user.client.user.id
+        },
+        ReactionManager: 0,
+        ReactionUserManager: 0,
+        PresenceManager: 0,
+        VoiceStateManager: 0,
+        ThreadManager: 0,
+        StageInstanceManager: 0,
+        GuildStickerManager: 0,
+        GuildEmojiManager: 0
+    }),
+    sweepers: {
+        ...Options.DefaultSweeperSettings,
+        messages: {
+            interval: 300,
+            lifetime: 600
+        }
+    }
 });
 
 // Koleksi Slash Commands (Otomatis memuat commands/remind.js, commands/ask.js, dll)
@@ -79,6 +108,22 @@ client.once(Events.ClientReady, () => {
         activities: [{ name: 'Ketik /help atau !help', type: ActivityType.Playing }],
         status: 'online',
     });
+
+    // Sinyal kesiapan untuk panel Kerit Cloud agar status berubah dari Starting menjadi Running
+    console.log(`Logged in as ${client.user.tag}`);
+    const port = process.env.SERVER_PORT || process.env.PORT;
+    if (port) {
+        const server = http.createServer((_req, res) => {
+            res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end(`Bot ${client.user.tag} Running`);
+        });
+        server.on('error', (err) => {
+            console.warn('[HTTP] Gagal membuka port panel:', err.message);
+        });
+        server.listen(port, '0.0.0.0', () => {
+            console.log(`Server running on port ${port}`);
+        });
+    }
 });
 
 // Event menangani Slash Commands & Autocomplete (/ping, /help, /ask, /remind, /wa-update, dll)
@@ -316,10 +361,9 @@ client.on('messageCreate', async (message) => {
         }
 
         const finalQuery = query || 'Tolong baca, rangkum, dan jelaskan isi dari file yang dilampirkan ini.';
+        const stopTyping = startTypingLoop(message.channel);
 
         try {
-            await message.channel.sendTyping();
-
             const userInfo = {
                 id: message.author.id,
                 username: message.author.username,
@@ -329,6 +373,7 @@ client.on('messageCreate', async (message) => {
             const answer = await askGemini(finalQuery, attachments, userInfo);
             const chunks = splitMessage(answer, 1950);
 
+            stopTyping();
             await message.reply(chunks[0]);
 
             for (let i = 1; i < chunks.length; i++) {
@@ -346,6 +391,8 @@ client.on('messageCreate', async (message) => {
                 return message.reply(`🔒 ${error.message}`);
             }
             return message.reply('❌ Terjadi kesalahan saat memproses pertanyaan atau filemu. Silakan coba beberapa saat lagi.');
+        } finally {
+            stopTyping();
         }
         return;
     }
