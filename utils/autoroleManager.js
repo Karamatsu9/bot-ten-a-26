@@ -261,6 +261,7 @@ module.exports = {
     getAutoRoleConfig,
     updateAutoRoleConfig,
     validateTargetRole,
+    resolveRoleFromInput,
     applyAutoRoleOnJoin,
     handleAutoRolePrefix
 };

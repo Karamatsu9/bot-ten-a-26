@@ -112,7 +112,8 @@ function buildHelpPages(prefix) {
                     value:
                         '• `/wa-update login/set/status/test/enable/disable/logout` — Atur penerus pengumuman WhatsApp server ini\n' +
                         '• `/kotak-saran set/status/test/enable/disable` — Atur channel tujuan Kotak Saran server\n' +
-                        `• \`/autorole\` atau \`${prefix}autorole set/add/remove/status/enable/disable/clear\` — Atur pemberian role otomatis untuk member baru`
+                        `• \`/autorole\` atau \`${prefix}autorole set/add/remove/status/enable/disable/clear\` — Atur pemberian role otomatis untuk member baru\n` +
+                        `• \`/reactionrole\` atau \`${prefix}rr\` — Atur role otomatis lewat emoji reaction *(bisa reply pesan atau pakai ID/link pesan)*`
                 },
                 {
                     name: 'Khusus Administrator',

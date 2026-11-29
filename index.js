@@ -6,6 +6,7 @@ const {
     Client, 
     Collection, 
     GatewayIntentBits, 
+    Partials,
     ActivityType,
     EmbedBuilder,
     Events,
@@ -25,6 +26,7 @@ const {
 } = require('./utils/reminderManager');
 const { startWhatsAppBridge } = require('./utils/waBridge');
 const { applyAutoRoleOnJoin, handleAutoRolePrefix } = require('./utils/autoroleManager');
+const { handleReactionEvent, handleReactionRolePrefix } = require('./utils/reactionroleManager');
 const { sendMemeReply } = require('./utils/memeFetcher');
 
 // Validasi Token
@@ -40,7 +42,13 @@ const client = new Client({
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.MessageContent,
-        GatewayIntentBits.GuildMembers // Diperlukan untuk mendeteksi member baru bergabung (Welcome Message)
+        GatewayIntentBits.GuildMembers, // Diperlukan untuk mendeteksi member baru bergabung (Welcome Message)
+        GatewayIntentBits.GuildMessageReactions // Diperlukan untuk mendeteksi emoji reaction (Reaction Role)
+    ],
+    partials: [
+        Partials.Message,
+        Partials.Channel,
+        Partials.Reaction
     ],
     makeCache: Options.cacheWithLimits({
         ...Options.DefaultMakeCacheSettings,
@@ -255,6 +263,14 @@ client.on('messageCreate', async (message) => {
         return handleAutoRolePrefix(message, prefix);
     }
 
+    // 2c. Perintah Reaction Role (Khusus Moderator/Admin): [prefix]reactionrole atau [prefix]rr
+    if (contentLower === `${prefix}reactionrole` || contentLower.startsWith(`${prefix}reactionrole `)) {
+        return handleReactionRolePrefix(message, prefix, 'reactionrole');
+    }
+    if (contentLower === `${prefix}rr` || contentLower.startsWith(`${prefix}rr `)) {
+        return handleReactionRolePrefix(message, prefix, 'rr');
+    }
+
     // 3. Perintah Reminder (UTC+7 / Jakarta): [prefix]remind
     if (contentLower === `${prefix}remind` || contentLower.startsWith(`${prefix}remind `)) {
         const raw = content.slice(prefix.length + 'remind'.length).trim();
@@ -452,6 +468,15 @@ client.on('guildMemberAdd', async (member) => {
     } catch (error) {
         console.error('[WELCOME] Gagal mengirim pesan sambutan:', error);
     }
+});
+
+// Event Reaction Role: Member menambahkan atau melepas emoji reaction
+client.on(Events.MessageReactionAdd, async (reaction, user) => {
+    await handleReactionEvent(reaction, user, true);
+});
+
+client.on(Events.MessageReactionRemove, async (reaction, user) => {
+    await handleReactionEvent(reaction, user, false);
 });
 
 // Jalankan Bot
