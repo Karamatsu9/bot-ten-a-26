@@ -146,7 +146,7 @@ async function sendPaginatedHelp(target, guildId, user, client, isInteraction = 
 
         return new EmbedBuilder()
             .setColor(0x5865F2)
-            .setTitle(`📖 Menu Bantuan Bot TEN A '26 • Halaman ${pageIndex + 1}/${pages.length}`)
+            .setTitle(`📖 Menu Bantuan Bot Tena • Halaman ${pageIndex + 1}/${pages.length}`)
             .setDescription(
                 `Prefix saat ini: \`${prefix}\`\n\n` +
                 `**📑 Daftar Kategori Halaman:**\n${categoryOverview}`
