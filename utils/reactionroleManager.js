@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { EmbedBuilder, PermissionFlagsBits, Routes } = require('discord.js');
 const { validateTargetRole, resolveRoleFromInput } = require('./autoroleManager');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -169,6 +169,7 @@ function removeReactionRole(guildId, messageId, emojiKey) {
     const msgEntry = data.guilds[guildId]?.[messageId];
     if (!msgEntry || !msgEntry.roles?.[emojiKey]) return null;
 
+    const channelId = msgEntry.channelId;
     const removed = msgEntry.roles[emojiKey];
     delete msgEntry.roles[emojiKey];
 
@@ -180,14 +181,20 @@ function removeReactionRole(guildId, messageId, emojiKey) {
     }
 
     writeAll(data);
-    return removed;
+    return { removed, channelId };
 }
 
 function clearMessageReactionRoles(guildId, messageId) {
     const data = readAll();
-    if (!data.guilds[guildId]?.[messageId]) return 0;
+    const msgEntry = data.guilds[guildId]?.[messageId];
+    if (!msgEntry) return null;
 
-    const count = Object.keys(data.guilds[guildId][messageId].roles || {}).length;
+    const roles = Object.values(msgEntry.roles || {});
+    const result = {
+        channelId: msgEntry.channelId,
+        roles,
+        count: roles.length
+    };
     delete data.guilds[guildId][messageId];
 
     if (Object.keys(data.guilds[guildId]).length === 0) {
@@ -195,20 +202,75 @@ function clearMessageReactionRoles(guildId, messageId) {
     }
 
     writeAll(data);
-    return count;
+    return result;
 }
 
 function clearGuildReactionRoles(guildId) {
     const data = readAll();
-    if (!data.guilds[guildId]) return 0;
+    const guildEntries = data.guilds[guildId];
+    if (!guildEntries) return { messages: {}, count: 0 };
 
-    const count = Object.values(data.guilds[guildId]).reduce(
+    const count = Object.values(guildEntries).reduce(
         (sum, msg) => sum + Object.keys(msg.roles || {}).length,
         0
     );
     delete data.guilds[guildId];
     writeAll(data);
-    return count;
+    return { messages: guildEntries, count };
+}
+
+function toRestEmojiIdentifier(emojiDisplay) {
+    if (!emojiDisplay) return null;
+    const customMatch = emojiDisplay.match(/^<a?:([a-zA-Z0-9_]+):(\d+)>$/);
+    if (customMatch) {
+        return `${customMatch[1]}:${customMatch[2]}`;
+    }
+    return emojiDisplay;
+}
+
+/**
+ * Hapus reaksi milik bot sendiri pada pesan via REST (aman meskipun ReactionManager cache = 0)
+ */
+async function removeBotReaction(client, channelId, messageId, emojiDisplay) {
+    if (!client?.rest || !channelId || !messageId || !emojiDisplay) return false;
+    const identifier = toRestEmojiIdentifier(emojiDisplay);
+    if (!identifier) return false;
+
+    try {
+        await client.rest.delete(
+            Routes.channelMessageOwnReaction(channelId, messageId, encodeURIComponent(identifier))
+        );
+        return true;
+    } catch (err) {
+        // Fallback jika Unicode emoji memiliki/tidak memiliki variation selector \uFE0F
+        const stripped = normalizeUnicodeEmoji(identifier);
+        if (stripped !== identifier) {
+            try {
+                await client.rest.delete(
+                    Routes.channelMessageOwnReaction(channelId, messageId, encodeURIComponent(stripped))
+                );
+                return true;
+            } catch {
+                return false;
+            }
+        }
+        return false;
+    }
+}
+
+async function removeBotReactionsForMessage(client, channelId, messageId, roleEntries) {
+    if (!channelId || !messageId || !Array.isArray(roleEntries)) return;
+    for (const entry of roleEntries) {
+        await removeBotReaction(client, channelId, messageId, entry.emojiDisplay);
+    }
+}
+
+async function removeBotReactionsForGuild(client, messagesMap) {
+    if (!messagesMap || typeof messagesMap !== 'object') return;
+    for (const [messageId, msgEntry] of Object.entries(messagesMap)) {
+        const roles = Object.values(msgEntry.roles || {});
+        await removeBotReactionsForMessage(client, msgEntry.channelId, messageId, roles);
+    }
 }
 
 /**
@@ -549,17 +611,14 @@ async function handleReactionRolePrefix(message, prefix, commandName = 'reaction
             return message.reply(`⚠️ Emoji \`${emojiToken}\` tidak valid atau tidak dikenali.`);
         }
 
-        const removed = removeReactionRole(message.guild.id, targetMessageId, parsedEmoji.key);
-        if (!removed) {
+        const removedData = removeReactionRole(message.guild.id, targetMessageId, parsedEmoji.key);
+        if (!removedData) {
             return message.reply(`⚠️ Reaction role untuk emoji ${parsedEmoji.display} pada pesan \`${targetMessageId}\` tidak ditemukan.`);
         }
 
-        // Coba hapus reaksi bot di pesan target (opsional, abaikan jika gagal)
-        if (targetChannel?.isTextBased()) {
-            const targetMsg = await targetChannel.messages.fetch(targetMessageId).catch(() => null);
-            const reactionObj = targetMsg?.reactions?.resolve(parsedEmoji.reactTarget);
-            await reactionObj?.users?.remove(message.client.user.id).catch(() => null);
-        }
+        const { removed, channelId: storedChannelId } = removedData;
+        const resolvedChannelId = storedChannelId || targetChannel?.id;
+        await removeBotReaction(message.client, resolvedChannelId, targetMessageId, removed.emojiDisplay);
 
         return message.reply({
             content: `🗑️ Reaction role ${removed.emojiDisplay} → <@&${removed.roleId}> pada pesan \`${targetMessageId}\` berhasil dihapus.`,
@@ -570,7 +629,8 @@ async function handleReactionRolePrefix(message, prefix, commandName = 'reaction
     if (sub === 'clear' || sub === 'reset') {
         const arg = restTokens[0];
         if (arg && arg.toLowerCase() === 'all') {
-            const count = clearGuildReactionRoles(message.guild.id);
+            const { messages, count } = clearGuildReactionRoles(message.guild.id);
+            await removeBotReactionsForGuild(message.client, messages);
             return message.reply(`🧹 Berhasil menghapus semua (**${count}**) reaction role di server ini.`);
         }
 
@@ -592,12 +652,14 @@ async function handleReactionRolePrefix(message, prefix, commandName = 'reaction
             );
         }
 
-        const count = clearMessageReactionRoles(message.guild.id, targetMessageId);
-        if (count === 0) {
+        const cleared = clearMessageReactionRoles(message.guild.id, targetMessageId);
+        if (!cleared || cleared.count === 0) {
             return message.reply(`⚠️ Tidak ada reaction role yang terdaftar pada pesan \`${targetMessageId}\`.`);
         }
 
-        return message.reply(`🧹 Berhasil menghapus **${count}** reaction role dari pesan \`${targetMessageId}\`.`);
+        await removeBotReactionsForMessage(message.client, cleared.channelId, targetMessageId, cleared.roles);
+
+        return message.reply(`🧹 Berhasil menghapus **${cleared.count}** reaction role dari pesan \`${targetMessageId}\`.`);
     }
 
     return message.reply(buildPrefixUsage(prefix));
@@ -613,6 +675,9 @@ module.exports = {
     clearGuildReactionRoles,
     fetchTargetMessage,
     addReactionRoleAction,
+    removeBotReaction,
+    removeBotReactionsForMessage,
+    removeBotReactionsForGuild,
     handleReactionEvent,
     buildListEmbed,
     handleReactionRolePrefix

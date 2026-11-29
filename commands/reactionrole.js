@@ -12,6 +12,9 @@ const {
     clearGuildReactionRoles,
     fetchTargetMessage,
     addReactionRoleAction,
+    removeBotReaction,
+    removeBotReactionsForMessage,
+    removeBotReactionsForGuild,
     buildListEmbed
 } = require('../utils/reactionroleManager');
 
@@ -203,29 +206,22 @@ module.exports = {
                 });
             }
 
-            const removed = removeReactionRole(guild.id, parsedRef.messageId, parsedEmoji.key);
-            if (!removed) {
+            const removedData = removeReactionRole(guild.id, parsedRef.messageId, parsedEmoji.key);
+            if (!removedData) {
                 return interaction.reply({
                     content: `⚠️ Reaction role untuk emoji ${parsedEmoji.display} pada pesan \`${parsedRef.messageId}\` tidak ditemukan.`,
                     ephemeral: true
                 });
             }
 
-            let targetChannel = optChannel || interaction.channel;
-            if (parsedRef.channelId && !optChannel) {
-                targetChannel = guild.channels.cache.get(parsedRef.channelId) ||
-                    await guild.channels.fetch(parsedRef.channelId).catch(() => null);
-            }
+            await interaction.deferReply({ ephemeral: true });
 
-            if (targetChannel?.isTextBased()) {
-                const targetMsg = await targetChannel.messages.fetch(parsedRef.messageId).catch(() => null);
-                const reactionObj = targetMsg?.reactions?.resolve(parsedEmoji.reactTarget);
-                await reactionObj?.users?.remove(interaction.client.user.id).catch(() => null);
-            }
+            const { removed, channelId: storedChannelId } = removedData;
+            const resolvedChannelId = storedChannelId || optChannel?.id || parsedRef.channelId || interaction.channelId;
+            await removeBotReaction(interaction.client, resolvedChannelId, parsedRef.messageId, removed.emojiDisplay);
 
-            return interaction.reply({
-                content: `🗑️ Reaction role ${removed.emojiDisplay} → <@&${removed.roleId}> pada pesan \`${parsedRef.messageId}\` berhasil dihapus.`,
-                ephemeral: true
+            return interaction.editReply({
+                content: `🗑️ Reaction role ${removed.emojiDisplay} → <@&${removed.roleId}> pada pesan \`${parsedRef.messageId}\` berhasil dihapus.`
             });
         }
 
@@ -254,10 +250,11 @@ module.exports = {
             const clearAll = interaction.options.getBoolean('semua');
 
             if (clearAll) {
-                const count = clearGuildReactionRoles(guild.id);
-                return interaction.reply({
-                    content: `🧹 Berhasil menghapus semua (**${count}**) reaction role di server ini.`,
-                    ephemeral: true
+                await interaction.deferReply({ ephemeral: true });
+                const { messages, count } = clearGuildReactionRoles(guild.id);
+                await removeBotReactionsForGuild(interaction.client, messages);
+                return interaction.editReply({
+                    content: `🧹 Berhasil menghapus semua (**${count}**) reaction role di server ini.`
                 });
             }
 
@@ -276,17 +273,19 @@ module.exports = {
                 });
             }
 
-            const count = clearMessageReactionRoles(guild.id, parsedRef.messageId);
-            if (count === 0) {
+            const cleared = clearMessageReactionRoles(guild.id, parsedRef.messageId);
+            if (!cleared || cleared.count === 0) {
                 return interaction.reply({
                     content: `⚠️ Tidak ada reaction role yang terdaftar pada pesan \`${parsedRef.messageId}\`.`,
                     ephemeral: true
                 });
             }
 
-            return interaction.reply({
-                content: `🧹 Berhasil menghapus **${count}** reaction role dari pesan \`${parsedRef.messageId}\`.`,
-                ephemeral: true
+            await interaction.deferReply({ ephemeral: true });
+            await removeBotReactionsForMessage(interaction.client, cleared.channelId, parsedRef.messageId, cleared.roles);
+
+            return interaction.editReply({
+                content: `🧹 Berhasil menghapus **${cleared.count}** reaction role dari pesan \`${parsedRef.messageId}\`.`
             });
         }
     }
