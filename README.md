@@ -1,6 +1,6 @@
 # TEN A '26 Discord Bot 🤖
 
-Bot Discord multi-server berbasis **Node.js** dan **Discord.js v14** yang awalnya dikembangkan untuk server **TEN A '26** (Teknik Konversi Energi) dan siap di-*self-host* maupun ditambahkan ke berbagai server Discord lain. Dilengkapi asisten tanya jawab berbasis **Google Gemini API** (membaca file lampiran, tautan Google Maps, YouTube, dan Google Drive), pengingat otomatis via DM zona waktu Jakarta (UTC+7), **WhatsApp Community Announcements Bridge per-server**, **Auto-Role**, **Kotak Saran Privat**, **Hybrid Meme Fetcher (Reddit & X / Twitter)**, Auto-Respond Embed, Welcome Message, dan Private Room System.
+Bot Discord multi-server berbasis **Node.js** dan **Discord.js v14** yang awalnya dikembangkan untuk server **TEN A '26** (Teknik Konversi Energi) dan siap di-*self-host* maupun ditambahkan ke berbagai server Discord lain. Dilengkapi asisten tanya jawab berbasis **Google Gemini API** (membaca file lampiran, tautan Google Maps, YouTube, dan Google Drive), pengingat otomatis via DM zona waktu Jakarta (UTC+7), **WhatsApp Community Announcements Bridge per-server**, **Auto-Role**, **Reaction Role**, **Kotak Saran Privat**, **Hybrid Meme Fetcher (Reddit & X / Twitter)**, Auto-Respond Embed, Welcome Message, dan Private Room System.
 
 ---
 
@@ -74,7 +74,23 @@ Memberikan satu atau beberapa role secara otomatis kepada setiap anggota baru ya
 
 ---
 
-### 5. 💡 Kotak Saran Privat (Suggestion Box)
+### 5. 🏷️ Reaction Role System (Multi-Server) — *Khusus Moderator & Administrator*
+Memberikan dan mencabut role secara otomatis saat member menekan atau melepas *emoji reaction* pada pesan tertentu (`data/reactionroles.json`). Mendukung emoji Unicode maupun *custom emoji* server, input **Message ID** maupun **Link Pesan Discord**, penambahan/penghapusan reaksi bot otomatis pada pesan target, serta validasi hierarki posisi role.
+- **Slash Commands (`/reactionrole`):**
+  - `/reactionrole add message_id:<id/link> emoji:<emoji> role:<@role> [channel:<#channel>]` — Menambahkan reaction role baru ke sebuah pesan
+  - `/reactionrole remove message_id:<id/link> emoji:<emoji> [channel:<#channel>]` — Menghapus satu reaction role beserta reaksi bot dari pesan
+  - `/reactionrole list [message_id:<id/link>]` — Menampilkan daftar reaction role aktif di server *(bisa difilter per pesan)*
+  - `/reactionrole clear [message_id:<id/link>] [semua:<True/False>]` — Menghapus semua reaction role pada satu pesan atau seluruh server
+- **Prefix Commands (`[prefix]reactionrole` atau `[prefix]rr`):**
+  - **Mode Reply Langsung:** Reply pesan target lalu ketik `[prefix]rr add <emoji> <@role>`, `[prefix]rr remove <emoji>`, `[prefix]rr list`, atau `[prefix]rr clear`
+  - **Mode Message ID / Link:** `[prefix]rr add <message_id/link> <emoji> <@role> [#channel]` dan `[prefix]rr remove <message_id/link> <emoji> [#channel]`
+  - **Manajemen Daftar:** `[prefix]rr list [message_id/link]`, `[prefix]rr clear <message_id/link>`, `[prefix]rr clear all`, dan `[prefix]rr help`
+
+> **Catatan:** Memerlukan izin **Manage Server** atau **Manage Roles** untuk mengatur perintah. Pastikan role bot berada **di atas** role yang dibagikan serta bot memiliki izin **Manage Roles**, **Add Reactions**, **View Channels**, dan **Read Message History**.
+
+---
+
+### 6. 💡 Kotak Saran Privat (Suggestion Box)
 Sistem pengiriman kritik, saran, dan masukan secara tersembunyi (*ephemeral* — hanya tersedia melalui Slash Command agar input tidak muncul di chat publik) dan diteruskan ke channel pilihan Moderator/Admin (`data/saranConfig.json`), lengkap dengan nomor urut, opsi anonim, lampiran file/gambar, serta reaksi voting otomatis (`👍` / `👎`).
 - **Command Member:**
   - `/saran isi:<pesan> [anonim] [lampiran]` — Mengirim saran secara privat ke kotak saran server
@@ -86,7 +102,7 @@ Sistem pengiriman kritik, saran, dan masukan secara tersembunyi (*ephemeral* —
 
 ---
 
-### 6. ⚙️ Auto-Respond (Embed) — *Khusus Administrator*
+### 7. ⚙️ Auto-Respond (Embed) — *Khusus Administrator*
 Bot secara otomatis membalas dengan pesan **Embed** ketika kata atau kalimat pemicu diketik di chat (misalnya kata kunci cepat `jadwal` dan `pj`).
 - `/autorespond add` — Tambah auto-response embed baru (`trigger`, `description`, `title`, `image`, `color`, `match_type`)
 - `/autorespond edit` — Mengubah embed auto-response yang sudah ada (ketik `hapus` pada opsi opsional yang ingin dikosongkan)
@@ -96,7 +112,7 @@ Bot secara otomatis membalas dengan pesan **Embed** ketika kata atau kalimat pem
 
 ---
 
-### 7. 🎉 Welcome Message — *Khusus Administrator*
+### 8. 🎉 Welcome Message — *Khusus Administrator*
 Menyapa anggota baru secara otomatis dengan format dinamis dan mention interaktif saat bergabung ke server.
 - `/welcome set` — Menentukan channel pengiriman sambutan, channel obrolan rujukan, serta template pesan
 - `/welcome test` — Menguji kirim pesan sambutan secara langsung ke channel yang disetel
@@ -112,7 +128,7 @@ Menyapa anggota baru secara otomatis dengan format dinamis dan mention interakti
 
 ---
 
-### 8. 🔒 Private Room / Channel System
+### 9. 🔒 Private Room / Channel System
 Sistem pembuatan channel teks privat sementara menggunakan role terisolasi (`private-room-[number]`).
 - `/create-private-channel [name] [user1] [user2] [user3]` — Membuat channel privat baru dengan nomor role terkecil yang tersedia dan mengundang user yang dipilih
 - `/delete-private-channel` — Menghapus room privat beserta role-nya dengan **jeda konfirmasi 10 detik** dan tombol **Batalkan Penghapusan** *(dijalankan di dalam channel oleh anggota room/admin)*
@@ -120,14 +136,14 @@ Sistem pembuatan channel teks privat sementara menggunakan role terisolasi (`pri
 
 ---
 
-### 9. 🔀 Pengaturan Prefix — *Khusus Administrator*
+### 10. 🔀 Pengaturan Prefix — *Khusus Administrator*
 Mengubah prefix perintah teks secara dinamis per server (default: `!`).
 - `/setprefix prefix:<prefix_baru>`
 - `[prefix]setprefix <prefix_baru>` — Contoh: `!setprefix ?` atau `!setprefix .`
 
 ---
 
-### 10. 😂 Hybrid Meme Fetcher (Reddit & X / Twitter)
+### 11. 😂 Hybrid Meme Fetcher (Reddit & X / Twitter)
 Mengambil gambar maupun video meme secara acak dari **Reddit** dan daftar **akun X pilihan**, dilengkapi tombol interaktif **Meme Berikutnya**.
 - **Anti-Duplikat & Selalu Segar (Reddit):** Mengacak mode `new`, `rising`, `top`, dan `hot` dari 12 subreddit SFW serta menyimpan riwayat 250 postingan terakhir agar meme tidak berulang.
 - **Integrasi Akun X (`config/xMemeAccounts.json`):** Daftar akun X disimpan dalam file konfigurasi terpisah yang dapat ditambah atau diubah kapan saja tanpa perlu me-restart bot. Postingan X berbentuk video/GIF akan diputar **autoplay** di dalam embed disertai catatan **`*video`** (sebagai penanda bagi pengguna dengan koneksi lambat agar bisa langsung mengganti meme) serta tautan sumber asli `x.com`.
@@ -141,7 +157,7 @@ Mengambil gambar maupun video meme secara acak dari **Reddit** dan daftar **akun
 
 ---
 
-### 11. 📖 Menu Bantuan Interaktif & Utilitas
+### 12. 📖 Menu Bantuan Interaktif & Utilitas
 - `/help` atau `[prefix]help` — Menampilkan menu bantuan multi-halaman per kategori dengan ringkasan kategori di setiap halaman, dropdown menu, dan tombol navigasi
 - `/ping` atau `[prefix]ping` — Mengecek latensi koneksi bot ke Discord Gateway
 - `[prefix]halo` — Menyapa bot *(juga merespons sapaan teks `"halo"` atau `"halo bot"`)*
