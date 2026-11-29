@@ -1,4 +1,4 @@
-# TEN A '26 Discord Bot 🤖
+# Tena Discord Bot 🤖
 
 Bot Discord multi-server berbasis **Node.js** dan **Discord.js v14** yang awalnya dikembangkan untuk server **TEN A '26** (Teknik Konversi Energi) dan siap di-*self-host* maupun ditambahkan ke berbagai server Discord lain. Dilengkapi asisten tanya jawab berbasis **Google Gemini API** (membaca file lampiran, tautan Google Maps, YouTube, dan Google Drive), pengingat otomatis via DM zona waktu Jakarta (UTC+7), **WhatsApp Community Announcements Bridge per-server**, **Auto-Role**, **Reaction Role**, **Kotak Saran Privat**, **Hybrid Meme Fetcher (Reddit & X / Twitter)**, Auto-Respond Embed, Welcome Message, dan Private Room System.
 
