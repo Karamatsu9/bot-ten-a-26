@@ -130,7 +130,7 @@ Menyapa anggota baru secara otomatis dengan format dinamis dan mention interakti
 
 ### 9. 🔒 Private Room / Channel System
 Sistem pembuatan channel teks privat sementara menggunakan role terisolasi (`private-room-[number]`).
-- `/create-private-channel [name] [user1] [user2] [user3]` — Membuat channel privat baru dengan nomor role terkecil yang tersedia dan mengundang user yang dipilih
+- `/create-private-channel [name] [members]` — Membuat channel privat baru dengan nomor role terkecil yang tersedia dan mengundang member **tanpa batas jumlah** (melalui mention/ID pada opsi `members`, dropdown pemilihan member hingga 25 per batch yang bisa diulang, serta tombol **➕ Undang Member** di dalam channel)
 - `/delete-private-channel` — Menghapus room privat beserta role-nya dengan **jeda konfirmasi 10 detik** dan tombol **Batalkan Penghapusan** *(dijalankan di dalam channel oleh anggota room/admin)*
 - `/set-private-category` — *(Khusus Moderator/Admin)* Menentukan kategori Discord tempat private room dibuat
 
