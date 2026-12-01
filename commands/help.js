@@ -95,7 +95,7 @@ function buildHelpPages(prefix) {
                 {
                     name: 'Daftar Perintah',
                     value:
-                        '• `/create-private-channel` — Buat private text channel baru & undang member yang dipilih\n' +
+                        '• `/create-private-channel` — Buat private text channel baru & undang member tanpa batas jumlah\n' +
                         '• `/delete-private-channel` — Hapus private room beserta role-nya dengan jeda konfirmasi **10 detik** & tombol **Batalkan Penghapusan** *(dijalankan di dalam channel room)*\n' +
                         '• `/set-private-category` — Atur kategori Discord tempat private channel dibuat *(Moderator/Admin)*'
                 }

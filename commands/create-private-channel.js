@@ -5,6 +5,13 @@ const {
     EmbedBuilder 
 } = require('discord.js');
 const storage = require('../utils/storage');
+const {
+    parseUserIdsFromText,
+    addMembersToPrivateRoom,
+    formatMemberMentions,
+    buildInviteSelectRow,
+    buildRoomWelcomeButtons
+} = require('../utils/privateRoomHelper');
 
 /**
  * Mencari angka terkecil yang belum digunakan untuk penamaan role private-room-[number]
@@ -30,25 +37,15 @@ function getLowestAvailableRoomNumber(guild) {
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('create-private-channel')
-        .setDescription('Buat channel private dan undang member lain ke dalam room')
+        .setDescription('Buat channel private dan undang member tanpa batas jumlah')
         .addStringOption(opt =>
             opt.setName('name')
                 .setDescription('Nama kustom untuk channel (opsional, default: private-room-[nomor])')
                 .setRequired(false)
         )
-        .addUserOption(opt =>
-            opt.setName('user1')
-                .setDescription('User pertama yang ingin diundang')
-                .setRequired(false)
-        )
-        .addUserOption(opt =>
-            opt.setName('user2')
-                .setDescription('User kedua yang ingin diundang')
-                .setRequired(false)
-        )
-        .addUserOption(opt =>
-            opt.setName('user3')
-                .setDescription('User ketiga yang ingin diundang')
+        .addStringOption(opt =>
+            opt.setName('members')
+                .setDescription('Mention atau ID member yang ingin diundang (contoh: @user1 @user2 ... tanpa batas)')
                 .setRequired(false)
         ),
 
@@ -85,27 +82,17 @@ module.exports = {
             // 3. Tambahkan role ke pembuat channel
             await interaction.member.roles.add(role);
 
-            // 4. Kumpulkan user yang diundang dan tambahkan rolenya
-            const invitedUsers = [
-                interaction.options.getUser('user1'),
-                interaction.options.getUser('user2'),
-                interaction.options.getUser('user3')
-            ].filter(Boolean);
+            // 4. Kumpulkan user yang diundang dari opsi `members` (tanpa batas jumlah) dan tambahkan rolenya
+            const membersInput = interaction.options.getString('members');
+            const invitedUserIds = parseUserIdsFromText(membersInput);
+            const { addedUsers, failedIds } = await addMembersToPrivateRoom(
+                guild,
+                role,
+                invitedUserIds,
+                interaction.user.id
+            );
 
-            const addedMembers = [interaction.user];
-
-            for (const user of invitedUsers) {
-                if (user.id === interaction.user.id) continue;
-                try {
-                    const member = await guild.members.fetch(user.id);
-                    if (member) {
-                        await member.roles.add(role);
-                        addedMembers.push(user);
-                    }
-                } catch (err) {
-                    console.error(`Gagal menambahkan role private ke user ${user.tag}:`, err);
-                }
-            }
+            const addedMembers = [interaction.user, ...addedUsers];
 
             // 5. Tentukan nama channel & kategori
             const customName = interaction.options.getString('name');
@@ -169,7 +156,8 @@ module.exports = {
                 .setDescription(
                     `Halo <@&${role.id}>! Private channel berhasil dibuat.\n` +
                     `Channel ini hanya dapat dilihat oleh member yang memiliki role **${roleName}**.\n\n` +
-                    `👥 **Anggota Room Saat Ini:**\n${addedMembers.map(u => `• <@${u.id}>`).join('\n')}\n\n` +
+                    `👥 **Anggota Room Saat Ini (${addedMembers.length}):**\n${formatMemberMentions(addedMembers, '\n', 2500)}\n\n` +
+                    `➕ Klik tombol **Undang Member** di bawah kapan saja untuk menambahkan member lain tanpa batas.\n\n` +
                     `⚠️ **Peringatan Penting:**\nJika urusan sudah selesai, silakan hapus room ini menggunakan command:\n` +
                     `\`/delete-private-channel\`\n` +
                     `agar channel beserta role privatnya dibersihkan otomatis.`
@@ -178,12 +166,26 @@ module.exports = {
 
             await channel.send({
                 content: `🔔 <@&${role.id}> Channel private kalian sudah siap di sini!`,
-                embeds: [welcomeEmbed]
+                embeds: [welcomeEmbed],
+                components: [buildRoomWelcomeButtons(channel.id)]
             });
 
-            // 9. Beri balasan ke interaction user
+            // 9. Beri balasan ke interaction user beserta menu pilih member tambahan
+            let replyContent =
+                `✅ **Private room berhasil dibuat!**\n` +
+                `• **Channel:** <#${channel.id}>\n` +
+                `• **Role Akses:** <@&${role.id}> (\`${roleName}\`)\n` +
+                `• **Anggota (${addedMembers.length}):** ${formatMemberMentions(addedMembers, ', ', 1200)}`;
+
+            if (failedIds.length > 0) {
+                replyContent += `\n⚠️ **Gagal menambahkan (${failedIds.length}):** ${failedIds.map(id => `<@${id}>`).join(', ')}`;
+            }
+
+            replyContent += '\n\n*Ingin mengundang member lagi? Pilih langsung di bawah (bisa diulang tanpa batas):*';
+
             return interaction.editReply({
-                content: `✅ **Private room berhasil dibuat!**\n• **Channel:** <#${channel.id}>\n• **Role Akses:** <@&${role.id}> (\`${roleName}\`)\n• **Anggota:** ${addedMembers.map(u => `<@${u.id}>`).join(', ')}`
+                content: replyContent,
+                components: [buildInviteSelectRow(channel.id)]
             });
         } catch (error) {
             console.error('Error saat membuat private channel:', error);

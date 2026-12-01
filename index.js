@@ -28,6 +28,7 @@ const { startWhatsAppBridge } = require('./utils/waBridge');
 const { applyAutoRoleOnJoin, handleAutoRolePrefix } = require('./utils/autoroleManager');
 const { handleReactionEvent, handleReactionRolePrefix } = require('./utils/reactionroleManager');
 const { sendMemeReply } = require('./utils/memeFetcher');
+const { handlePrivateRoomComponentInteraction } = require('./utils/privateRoomHelper');
 
 // Validasi Token
 if (!process.env.DISCORD_TOKEN || process.env.DISCORD_TOKEN === 'your_bot_token_here') {
@@ -147,6 +148,22 @@ client.on('interactionCreate', async (interaction) => {
             }
         }
         return;
+    }
+
+    if (interaction.isButton() || interaction.isUserSelectMenu()) {
+        try {
+            const handled = await handlePrivateRoomComponentInteraction(interaction);
+            if (handled) return;
+        } catch (err) {
+            console.error('Error saat menangani interaksi private room:', err);
+            const errorMsg = { content: '❌ Terjadi kesalahan saat memproses undangan member.', ephemeral: true };
+            if (interaction.replied || interaction.deferred) {
+                await interaction.followUp(errorMsg).catch(() => {});
+            } else {
+                await interaction.reply(errorMsg).catch(() => {});
+            }
+            return;
+        }
     }
 
     if (!interaction.isChatInputCommand()) return;
