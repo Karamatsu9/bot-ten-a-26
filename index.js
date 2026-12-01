@@ -29,6 +29,13 @@ const { applyAutoRoleOnJoin, handleAutoRolePrefix } = require('./utils/autoroleM
 const { handleReactionEvent, handleReactionRolePrefix } = require('./utils/reactionroleManager');
 const { sendMemeReply } = require('./utils/memeFetcher');
 const { handlePrivateRoomComponentInteraction } = require('./utils/privateRoomHelper');
+const {
+    initTempVoice,
+    handleVoiceStateUpdate,
+    handleChannelDelete,
+    handleTempVoiceComponentInteraction
+} = require('./utils/tempVoiceManager');
+const { handleTempVoicePrefix } = require('./commands/tempvoice');
 
 // Validasi Token
 if (!process.env.DISCORD_TOKEN || process.env.DISCORD_TOKEN === 'your_bot_token_here') {
@@ -44,7 +51,8 @@ const client = new Client({
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.MessageContent,
         GatewayIntentBits.GuildMembers, // Diperlukan untuk mendeteksi member baru bergabung (Welcome Message)
-        GatewayIntentBits.GuildMessageReactions // Diperlukan untuk mendeteksi emoji reaction (Reaction Role)
+        GatewayIntentBits.GuildMessageReactions, // Diperlukan untuk mendeteksi emoji reaction (Reaction Role)
+        GatewayIntentBits.GuildVoiceStates // Diperlukan untuk fitur TempVoice
     ],
     partials: [
         Partials.Message,
@@ -65,7 +73,6 @@ const client = new Client({
         ReactionManager: 0,
         ReactionUserManager: 0,
         PresenceManager: 0,
-        VoiceStateManager: 0,
         ThreadManager: 0,
         StageInstanceManager: 0,
         GuildStickerManager: 0,
@@ -101,6 +108,7 @@ client.once(Events.ClientReady, () => {
     // Jalankan pengecekan jadwal reminder (UTC+7 / Jakarta) & WhatsApp Bridge multi-server
     startReminderLoop(client);
     startWhatsAppBridge(client);
+    initTempVoice(client).catch(err => console.error('[TEMPVOICE] Gagal inisialisasi:', err));
     console.log('\x1b[36m[INFO] Sistem Reminder UTC+7 (WIB) aktif.\x1b[0m');
 
     // Tampilkan daftar server yang dimasuki bot untuk memudahkan copy GUILD_ID
@@ -152,6 +160,8 @@ client.on('interactionCreate', async (interaction) => {
 
     if (interaction.isButton() || interaction.isUserSelectMenu()) {
         try {
+            const handledTempVoice = await handleTempVoiceComponentInteraction(interaction);
+            if (handledTempVoice) return;
             const handled = await handlePrivateRoomComponentInteraction(interaction);
             if (handled) return;
         } catch (err) {
@@ -286,6 +296,14 @@ client.on('messageCreate', async (message) => {
     }
     if (contentLower === `${prefix}rr` || contentLower.startsWith(`${prefix}rr `)) {
         return handleReactionRolePrefix(message, prefix, 'rr');
+    }
+
+    // 2d. Perintah TempVoice: [prefix]tempvoice atau [prefix]tv
+    if (contentLower === `${prefix}tempvoice` || contentLower.startsWith(`${prefix}tempvoice `)) {
+        return handleTempVoicePrefix(message, prefix, 'tempvoice');
+    }
+    if (contentLower === `${prefix}tv` || contentLower.startsWith(`${prefix}tv `)) {
+        return handleTempVoicePrefix(message, prefix, 'tv');
     }
 
     // 3. Perintah Reminder (UTC+7 / Jakarta): [prefix]remind
@@ -494,6 +512,15 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
 
 client.on(Events.MessageReactionRemove, async (reaction, user) => {
     await handleReactionEvent(reaction, user, false);
+});
+
+// Event TempVoice: Join/Leave voice channel & penghapusan channel manual
+client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
+    await handleVoiceStateUpdate(oldState, newState);
+});
+
+client.on(Events.ChannelDelete, async (channel) => {
+    await handleChannelDelete(channel);
 });
 
 // Jalankan Bot

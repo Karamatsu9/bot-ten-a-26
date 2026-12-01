@@ -136,6 +136,23 @@ Sistem pembuatan channel teks privat sementara menggunakan role terisolasi (`pri
 
 ---
 
+### 10. 🎙️ TempVoice (Join-to-Create Voice Channel)
+Sistem pembuatan voice channel otomatis saat member bergabung ke **Voice Hub** yang telah disiapkan Moderator/Admin (`data/tempvoice.json`). Pelacakan Voice Hub menggunakan **Channel ID** sehingga admin bebas mengganti nama atau memindahkan kategori hub kapan saja tanpa merusak fungsinya. Voice channel yang kosong selama **10 menit** akan dihapus otomatis beserta role privatnya.
+- **Setup Moderator / Admin:**
+  - `/tempvoice setup nama:<nama> [kategori:<kategori>]` atau `[prefix]tv setup <nama> [| <nama/ID kategori>]` — Membuat Voice Hub baru di kategori pilihan
+  - `/tempvoice unset` atau `[prefix]tv unset` — Menghapus konfigurasi Voice Hub dari sistem bot
+- **Kontrol Member (Slash `/tempvoice` & Prefix `[prefix]tempvoice` / `[prefix]tv`):**
+  - `rename <nama_baru>` — Mengganti nama custom voice channel
+  - `limit <0-99>` — Mengatur batas maksimal member (`0` = tanpa batas)
+  - `public` — Membuka voice channel untuk semua member (otomatis menghapus role private jika ada)
+  - `private [@user1 @user2 ...]` — Mengunci voice channel menggunakan sistem role (`tempvoice-[number]`) dan langsung mengundang member tanpa batas jumlah
+  - `invite [@user1 @user2 ...]` (alias: `add`) — Menambahkan member ke private voice **tanpa batas jumlah** (lewat mention/ID maupun menu pilihan interaktif 25 member per batch yang dapat diulang)
+  - `remove <@user1 @user2 ...>` (alias: `kick`) — Mencabut akses role dan mengeluarkan member dari voice channel
+  - `delete` — Menghapus custom voice channel beserta role dan datanya
+  - `info` (alias: `status`) — Melihat status Voice Hub dan TempVoice aktif milikmu
+
+---
+
 ### 10. 🔀 Pengaturan Prefix — *Khusus Administrator*
 Mengubah prefix perintah teks secara dinamis per server (default: `!`).
 - `/setprefix prefix:<prefix_baru>`
@@ -178,7 +195,7 @@ Mengambil gambar maupun video meme secara acak dari **Reddit** dan daftar **akun
 3. Masuk ke menu **General Information** dan salin **Application ID** (`CLIENT_ID`).
 4. Masuk ke menu **OAuth2 → URL Generator** untuk membuat link undangan bot:
    - Centang **Scopes**: `bot` dan `applications.commands`.
-   - Centang **Bot Permissions**: `View Channels`, `Send Messages`, `Send Messages in Threads`, `Embed Links`, `Attach Files`, `Read Message History`, `Add Reactions`, `Manage Roles`, dan `Manage Channels`.
+   - Centang **Bot Permissions**: `View Channels`, `Send Messages`, `Send Messages in Threads`, `Embed Links`, `Attach Files`, `Read Message History`, `Add Reactions`, `Manage Roles`, `Manage Channels`, dan `Move Members`.
 
 ### 2. Clone Repository & Install Dependencies
 ```bash

@@ -87,17 +87,27 @@ function buildHelpPages(prefix) {
             ]
         },
         {
-            title: '🔒 Private Room System',
-            shortLabel: 'Private Room System',
+            title: '🔒 Private Room & 🎙️ TempVoice',
+            shortLabel: 'Private Room & TempVoice',
             emoji: '🔒',
-            summary: 'Buat ruang diskusi teks privat sementara beserta role khusus',
+            summary: 'Ruang teks privat & voice channel otomatis dengan kontrol penuh',
             fields: [
                 {
-                    name: 'Daftar Perintah',
+                    name: 'Private Text Channel',
                     value:
                         '• `/create-private-channel` — Buat private text channel baru & undang member tanpa batas jumlah\n' +
                         '• `/delete-private-channel` — Hapus private room beserta role-nya dengan jeda konfirmasi **10 detik** & tombol **Batalkan Penghapusan** *(dijalankan di dalam channel room)*\n' +
                         '• `/set-private-category` — Atur kategori Discord tempat private channel dibuat *(Moderator/Admin)*'
+                },
+                {
+                    name: 'TempVoice (Join-to-Create Voice)',
+                    value:
+                        '• Join ke **Voice Hub** untuk otomatis dibuatkan voice channel pribadi & dipindahkan ke sana\n' +
+                        `• \`/tempvoice rename\` | \`${prefix}tv rename <nama>\` — Ganti nama voice channel\n` +
+                        `• \`/tempvoice limit\` | \`${prefix}tv limit <0-99>\` — Batasi jumlah member (\`0\` = tanpa batas)\n` +
+                        `• \`/tempvoice public\` / \`private\` | \`${prefix}tv public\` / \`private [@member...]\` — Ubah mode privasi *(mode private memakai sistem role tanpa batas undangan)*\n` +
+                        `• \`/tempvoice invite\` / \`remove\` | \`${prefix}tv invite\` / \`remove <@member...>\` — Tambah atau keluarkan akses member\n` +
+                        `• \`/tempvoice delete\` / \`info\` | \`${prefix}tv delete\` / \`info\` — Hapus atau cek status TempVoice *(otomatis terhapus jika kosong 10 menit)*`
                 }
             ]
         },
@@ -112,6 +122,7 @@ function buildHelpPages(prefix) {
                     value:
                         '• `/wa-update login/set/status/test/enable/disable/logout` — Atur penerus pengumuman WhatsApp server ini\n' +
                         '• `/kotak-saran set/status/test/enable/disable` — Atur channel tujuan Kotak Saran server\n' +
+                        `• \`/tempvoice setup\` / \`unset\` | \`${prefix}tv setup <nama> [| kategori]\` — Buat & kelola Voice Hub TempVoice\n` +
                         `• \`/autorole\` atau \`${prefix}autorole set/add/remove/status/enable/disable/clear\` — Atur pemberian role otomatis untuk member baru\n` +
                         `• \`/reactionrole\` atau \`${prefix}rr\` — Atur role otomatis lewat emoji reaction *(bisa reply pesan atau pakai ID/link pesan)*`
                 },
