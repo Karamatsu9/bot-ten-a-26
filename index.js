@@ -15,7 +15,7 @@ const {
 } = require('discord.js');
 const storage = require('./utils/storage');
 const { sendPaginatedHelp } = require('./commands/help');
-const { askGemini, splitMessage, startTypingLoop } = require('./utils/gemini');
+const { askGemini, sendGeminiResponse, startTypingLoop } = require('./utils/gemini');
 const { 
     parseTimeWIB, 
     formatWIB, 
@@ -382,7 +382,7 @@ client.on('messageCreate', async (message) => {
         );
     }
 
-    // 4. Perintah Tanya Bot TEN A '26: [prefix]ask <pertanyaan> ATAU [prefix] <pertanyaan> (Mendukung Lampiran File & Link Google)
+    // 4. Perintah Tanya Bot TEN A '26: [prefix]ask <pertanyaan> ATAU [prefix] <pertanyaan> (Mendukung Lampiran File Biner/Teks & Pembuatan File Balik ke Discord)
     let isAskCommand = false;
     let query = '';
 
@@ -408,7 +408,7 @@ client.on('messageCreate', async (message) => {
         }
 
         if (!query && attachments.length === 0) {
-            return message.reply(`❓ Silakan masukkan pertanyaanmu atau lampirkan file!\nContoh:\n• \`${prefix}ask Jelaskan konsep perpindahan panas konveksi\`\n• Kirim gambar/PDF lalu beri caption \`${prefix}ask tolong jelaskan isi file ini\``);
+            return message.reply(`❓ Silakan masukkan pertanyaanmu atau lampirkan file!\nContoh:\n• \`${prefix}ask Jelaskan konsep perpindahan panas konveksi\`\n• \`${prefix}ask Buatkan laporan PDF tentang siklus Rankine\`\n• Kirim gambar/PDF/DOCX/XLSX/PPTX/ZIP lalu beri caption \`${prefix}ask tolong jelaskan isi file ini\``);
         }
 
         const finalQuery = query || 'Tolong baca, rangkum, dan jelaskan isi dari file yang dilampirkan ini.';
@@ -421,22 +421,17 @@ client.on('messageCreate', async (message) => {
                 displayName: message.member?.displayName || message.author.globalName || message.author.username
             };
 
-            const answer = await askGemini(finalQuery, attachments, userInfo);
-            const chunks = splitMessage(answer, 1950);
+            const result = await askGemini(finalQuery, attachments, userInfo);
 
             stopTyping();
-            await message.reply(chunks[0]);
-
-            for (let i = 1; i < chunks.length; i++) {
-                await message.channel.send(chunks[i]);
-            }
+            await sendGeminiResponse(message, result);
         } catch (error) {
             console.error('[GEMINI] Error saat menjawab pertanyaan:', error);
             if (error.code === 'MISSING_API_KEY' || error.message === 'MISSING_API_KEY') {
                 return message.reply('⚠️ **Gemini API Key belum dimasukkan!**\nSilakan masukkan API Key Anda di file `.env` pada variabel `GEMINI_API_KEY=...` (Bisa didapatkan secara gratis di https://aistudio.google.com/app/apikey).');
             }
             if (error.code === 'FILE_TOO_LARGE' || error.code === 'UNSUPPORTED_FILE_TYPE') {
-                return message.reply(`⚠️ ${error.message}\nFormat yang didukung: **PDF, gambar (PNG/JPG/WEBP), file teks/data (TXT, CSV, JSON, MD), serta audio/video** (maks. 15 MB). *(Untuk file Word/Excel/PPT, silakan export ke PDF terlebih dahulu).*`);
+                return message.reply(`⚠️ ${error.message}\nFormat yang didukung: **PDF, DOCX, XLSX, PPTX, ZIP, gambar (PNG/JPG/WEBP), file teks/data/kode (TXT, CSV, JSON, MD, PY, JS, HTML, dll.), serta audio/video** (maks. 15 MB).`);
             }
             if (error.code === 'DRIVE_ACCESS_DENIED') {
                 return message.reply(`🔒 ${error.message}`);
