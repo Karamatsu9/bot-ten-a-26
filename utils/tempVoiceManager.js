@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const {
     ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle,
     ChannelType,
     EmbedBuilder,
     PermissionFlagsBits,
@@ -16,10 +18,14 @@ const {
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const TEMPVOICE_FILE = path.join(DATA_DIR, 'tempvoice.json');
 const EMPTY_TIMEOUT_MS = 10 * 60 * 1000; // 10 menit
+const DELETE_DELAY_MS = 10 * 1000; // 10 detik jeda sebelum hapus manual
 const INVITE_SELECT_PREFIX = 'tempvoice_invite_select:';
+const DELETE_CANCEL_PREFIX = 'tempvoice_delete_cancel:';
 
 // Timer penghapusan otomatis untuk channel yang kosong (channelId -> Timeout)
 const emptyTimers = new Map();
+// Timer penghapusan manual dengan jeda 10 detik (channelId -> { timer, deleteTimestamp, actorId, guild, updateMessage })
+const pendingDeletes = new Map();
 // Mencegah race condition saat member join hub berkali-kali dengan cepat
 const creatingForUser = new Set();
 
@@ -145,12 +151,23 @@ function cancelEmptyCleanup(guildId, channelId) {
     }
 }
 
+function cancelDelayedDelete(channelId) {
+    const pending = pendingDeletes.get(channelId);
+    if (!pending) return false;
+
+    clearTimeout(pending.timer);
+    pendingDeletes.delete(channelId);
+    return true;
+}
+
 async function cleanupRoom(guild, channelId, reason = 'TempVoice dihapus') {
     const existingTimer = emptyTimers.get(channelId);
     if (existingTimer) {
         clearTimeout(existingTimer);
         emptyTimers.delete(channelId);
     }
+
+    cancelDelayedDelete(channelId);
 
     if (!guild) return false;
     const room = deleteRoomRecord(guild.id, channelId);
@@ -211,6 +228,129 @@ function scheduleEmptyCleanup(guild, channelId, delayMs = EMPTY_TIMEOUT_MS) {
 }
 
 /**
+ * Buat tombol Cancel untuk menunda/membatalkan penghapusan TempVoice.
+ * @param {string} channelId
+ * @param {boolean} [disabled=false]
+ * @returns {ActionRowBuilder}
+ */
+function buildDeleteCancelRow(channelId, disabled = false) {
+    return new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId(`${DELETE_CANCEL_PREFIX}${channelId}`)
+            .setLabel('Batalkan Penghapusan')
+            .setEmoji('✖️')
+            .setStyle(ButtonStyle.Secondary)
+            .setDisabled(disabled)
+    );
+}
+
+/**
+ * Jadwalkan penghapusan TempVoice dengan jeda waktu 10 detik dan tombol Cancel.
+ * @param {import('discord.js').Guild} guild
+ * @param {object} room
+ * @param {import('discord.js').VoiceChannel} channel
+ * @param {import('discord.js').GuildMember} actorMember
+ * @param {object} [options]
+ * @param {number} [options.delayMs=10000]
+ * @param {(payload: object) => Promise<any>} [options.updateMessage]
+ * @returns {{ alreadyPending: boolean, deleteTimestamp: number, embed: EmbedBuilder, components: ActionRowBuilder[], setUpdater: (fn: (payload: object) => Promise<any>) => void }}
+ */
+function scheduleDelayedDelete(guild, room, channel, actorMember, options = {}) {
+    const channelId = channel.id;
+    const delayMs = typeof options.delayMs === 'number' ? Math.max(1000, options.delayMs) : DELETE_DELAY_MS;
+
+    if (pendingDeletes.has(channelId)) {
+        const existing = pendingDeletes.get(channelId);
+        const tsSeconds = Math.floor(existing.deleteTimestamp / 1000);
+        const alreadyEmbed = new EmbedBuilder()
+            .setColor(0xFEE75C)
+            .setTitle('⏳ Penghapusan Sudah Dijadwalkan')
+            .setDescription(
+                `TempVoice **${channel.name}** sudah dalam antrean penghapusan (<t:${tsSeconds}:R>).\n` +
+                'Klik tombol **Batalkan Penghapusan** di bawah jika ingin membatalkannya.'
+            )
+            .setTimestamp();
+
+        return {
+            alreadyPending: true,
+            deleteTimestamp: existing.deleteTimestamp,
+            embed: alreadyEmbed,
+            components: [buildDeleteCancelRow(channelId)],
+            setUpdater: (fn) => {
+                if (typeof fn === 'function') existing.updateMessage = fn;
+            }
+        };
+    }
+
+    const deleteTimestamp = Date.now() + delayMs;
+    const tsSeconds = Math.floor(deleteTimestamp / 1000);
+
+    const pendingRecord = {
+        timer: null,
+        deleteTimestamp,
+        actorId: actorMember.id,
+        guild,
+        channelName: channel.name,
+        updateMessage: typeof options.updateMessage === 'function' ? options.updateMessage : null
+    };
+
+    const embed = new EmbedBuilder()
+        .setColor(0xED4245)
+        .setTitle('🗑️ Menghapus TempVoice...')
+        .setDescription(
+            `TempVoice **${channel.name}** akan dihapus <t:${tsSeconds}:R> (10 detik).\n` +
+            `Diminta oleh <@${actorMember.id}>.\n\n` +
+            'Klik tombol **Batalkan Penghapusan** di bawah jika berubah pikiran.'
+        )
+        .setTimestamp();
+
+    pendingRecord.timer = setTimeout(async () => {
+        const current = pendingDeletes.get(channelId);
+        if (!current) return;
+        pendingDeletes.delete(channelId);
+
+        try {
+            const deleted = await cleanupRoom(
+                guild,
+                channelId,
+                `TempVoice dihapus oleh ${actorMember.user.tag} setelah jeda 10 detik`
+            );
+
+            if (typeof current.updateMessage === 'function') {
+                const doneEmbed = new EmbedBuilder()
+                    .setColor(deleted ? 0x57F287 : 0x99AAB5)
+                    .setTitle(deleted ? '✅ TempVoice Dihapus' : '⚠️ TempVoice Tidak Ditemukan')
+                    .setDescription(
+                        deleted
+                            ? `TempVoice **${current.channelName}** beserta role privatnya telah dihapus.`
+                            : `TempVoice **${current.channelName}** sudah tidak ditemukan.`
+                    )
+                    .setTimestamp();
+
+                await current.updateMessage({
+                    embeds: [doneEmbed],
+                    components: [buildDeleteCancelRow(channelId, true)]
+                }).catch(() => {});
+            }
+        } catch (err) {
+            console.error(`[TEMPVOICE] Error saat delayed delete channel ${channelId}:`, err);
+        }
+    }, delayMs);
+
+    pendingDeletes.set(channelId, pendingRecord);
+
+    return {
+        alreadyPending: false,
+        deleteTimestamp,
+        embed,
+        components: [buildDeleteCancelRow(channelId)],
+        setUpdater: (fn) => {
+            if (typeof fn === 'function') pendingRecord.updateMessage = fn;
+        }
+    };
+}
+
+/**
  * Inisialisasi TempVoice saat bot ready: bersihkan data yatim & lanjutkan timer kosong.
  */
 async function initTempVoice(client) {
@@ -238,7 +378,7 @@ async function initTempVoice(client) {
                     scheduleEmptyCleanup(guild, channelId, remaining);
                 }
             } else if (room.emptySince) {
-                cancelEmptyCleanup(guildId, channelId);
+                cancelEmptyCleanup(guild.id, channelId);
             }
         }
     }
@@ -370,7 +510,7 @@ async function handleVoiceStateUpdate(oldState, newState) {
                 `• \`limit <0-99>\` — Atur batas maksimal member (\`0\` = tanpa batas)\n` +
                 `• \`private [member]\` / \`public\` — Ubah mode privasi *(mode private membuat role khusus tanpa batas undangan)*\n` +
                 `• \`invite <member>\` / \`remove <member>\` — Tambah atau keluarkan akses member\n` +
-                `• \`delete\` — Hapus voice channel ini beserta datanya\n\n` +
+                `• \`delete\` — Hapus voice channel ini beserta datanya *(jeda 10 detik + tombol batal)*\n\n` +
                 `⏱️ *Jika voice channel kosong selama **10 menit**, bot akan otomatis menghapusnya beserta role privatnya.*`
             )
             .setTimestamp();
@@ -640,9 +780,60 @@ function buildTempVoiceInviteSelectRow(channelId) {
 }
 
 /**
- * Tangani interaksi dropdown UserSelectMenu untuk mengundang member ke Private TempVoice.
+ * Tangani interaksi tombol Cancel hapus & dropdown UserSelectMenu untuk TempVoice.
  */
 async function handleTempVoiceComponentInteraction(interaction) {
+    if (interaction.isButton() && interaction.customId.startsWith(DELETE_CANCEL_PREFIX)) {
+        const channelId = interaction.customId.slice(DELETE_CANCEL_PREFIX.length);
+        const guild = interaction.guild;
+        if (!guild) {
+            await interaction.reply({ content: '❌ Perintah ini hanya berlaku di dalam server.', ephemeral: true });
+            return true;
+        }
+
+        const room = getRoom(guild.id, channelId);
+        if (!room) {
+            await interaction.reply({
+                content: '⚠️ TempVoice ini sudah dihapus atau tidak ditemukan.',
+                ephemeral: true
+            });
+            return true;
+        }
+
+        const isAdmin =
+            interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+            interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels);
+
+        if (room.ownerId !== interaction.user.id && !isAdmin) {
+            await interaction.reply({
+                content: '❌ Hanya pemilik TempVoice atau Admin yang dapat membatalkan penghapusan.',
+                ephemeral: true
+            });
+            return true;
+        }
+
+        const cancelled = cancelDelayedDelete(channelId);
+        if (!cancelled) {
+            await interaction.reply({
+                content: '⚠️ Proses penghapusan sudah selesai atau sebelumnya telah dibatalkan.',
+                ephemeral: true
+            });
+            return true;
+        }
+
+        const cancelEmbed = new EmbedBuilder()
+            .setColor(0x57F287)
+            .setTitle('🛑 Penghapusan Dibatalkan')
+            .setDescription(`Penghapusan TempVoice telah dibatalkan oleh <@${interaction.user.id}>.`)
+            .setTimestamp();
+
+        await interaction.update({
+            embeds: [cancelEmbed],
+            components: []
+        });
+        return true;
+    }
+
     if (!interaction.isUserSelectMenu() || !interaction.customId.startsWith(INVITE_SELECT_PREFIX)) {
         return false;
     }
@@ -712,6 +903,7 @@ async function handleTempVoiceComponentInteraction(interaction) {
 
 module.exports = {
     EMPTY_TIMEOUT_MS,
+    DELETE_DELAY_MS,
     getGuildConfig,
     setHubConfig,
     clearHubConfig,
@@ -721,6 +913,9 @@ module.exports = {
     handleVoiceStateUpdate,
     handleChannelDelete,
     cleanupRoom,
+    scheduleDelayedDelete,
+    cancelDelayedDelete,
+    buildDeleteCancelRow,
     resolveOwnedTempVoice,
     setRoomPrivate,
     setRoomPublic,
