@@ -8,7 +8,7 @@ const {
     getGuildConfig,
     setHubConfig,
     clearHubConfig,
-    cleanupRoom,
+    scheduleDelayedDelete,
     resolveOwnedTempVoice,
     setRoomPrivate,
     setRoomPublic,
@@ -45,7 +45,7 @@ function buildTempVoiceHelpEmbed(prefix) {
                     `• \`/tempvoice private\` | \`${prefix}tv private [@user1 @user2 ...]\` — Ubah ke mode private dengan sistem role\n` +
                     `• \`/tempvoice invite\` | \`${prefix}tv invite <@user1 @user2 ...>\` — Tambah member ke private voice *(tanpa batas jumlah)*\n` +
                     `• \`/tempvoice remove\` | \`${prefix}tv remove <@user1 @user2 ...>\` — Cabut akses & keluarkan member dari private voice\n` +
-                    `• \`/tempvoice delete\` | \`${prefix}tv delete\` — Hapus voice channel beserta datanya\n` +
+                    `• \`/tempvoice delete\` | \`${prefix}tv delete\` — Hapus voice channel beserta datanya *(jeda 10 detik + tombol batal)*\n` +
                     `• \`/tempvoice info\` | \`${prefix}tv info\` — Lihat status Hub & TempVoice milikmu`
             },
             {
@@ -384,25 +384,26 @@ async function executeAction(ctx, isInteraction, subcommand, params, prefix) {
         return sendReply(ctx, isInteraction, { content: lines.join('\n') });
     }
 
-    // 7. DELETE
+    // 7. DELETE (Jeda 10 detik + tombol Cancel)
     if (subcommand === 'delete') {
-        const sameChannel = currentChannelId === channel.id;
-        const deletedName = channel.name;
+        const { embed, components, setUpdater } = scheduleDelayedDelete(guild, room, channel, member);
 
-        if (sameChannel) {
-            await sendReply(ctx, isInteraction, {
-                content: `🗑️ Menghapus TempVoice **${deletedName}** beserta datanya...`
-            });
-        }
+        const sent = await sendReply(ctx, isInteraction, {
+            embeds: [embed],
+            components
+        });
 
-        await cleanupRoom(guild, channel.id, `TempVoice dihapus oleh ${user.tag}`);
+        setUpdater(async (payload) => {
+            if (isInteraction) {
+                return ctx.editReply(payload);
+            }
+            if (sent && typeof sent.edit === 'function') {
+                return sent.edit(payload);
+            }
+            return null;
+        });
 
-        if (!sameChannel) {
-            return sendReply(ctx, isInteraction, {
-                content: `🗑️ TempVoice **${deletedName}** beserta role & datanya berhasil dihapus.`
-            });
-        }
-        return null;
+        return sent;
     }
 
     return sendReply(ctx, isInteraction, {
