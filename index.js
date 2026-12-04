@@ -158,7 +158,7 @@ client.on('interactionCreate', async (interaction) => {
         return;
     }
 
-    if (interaction.isButton() || interaction.isUserSelectMenu()) {
+    if (interaction.isButton() || interaction.isUserSelectMenu() || interaction.isModalSubmit()) {
         try {
             const handledTempVoice = await handleTempVoiceComponentInteraction(interaction);
             if (handledTempVoice) return;
@@ -166,7 +166,7 @@ client.on('interactionCreate', async (interaction) => {
             if (handled) return;
         } catch (err) {
             console.error('Error saat menangani interaksi private room:', err);
-            const errorMsg = { content: '❌ Terjadi kesalahan saat memproses undangan member.', ephemeral: true };
+            const errorMsg = { content: '❌ Terjadi kesalahan saat memproses interaksi private room.', ephemeral: true };
             if (interaction.replied || interaction.deferred) {
                 await interaction.followUp(errorMsg).catch(() => {});
             } else {

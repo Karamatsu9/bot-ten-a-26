@@ -2,10 +2,29 @@ const {
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
+    ModalBuilder,
     PermissionFlagsBits,
+    TextInputBuilder,
+    TextInputStyle,
     UserSelectMenuBuilder
 } = require('discord.js');
 const storage = require('./storage');
+
+/**
+ * Bersihkan dan format nama channel agar sesuai aturan penamaan channel teks Discord.
+ * @param {string|null|undefined} name
+ * @returns {string}
+ */
+function sanitizeChannelName(name) {
+    if (!name || typeof name !== 'string') return '';
+    return name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 100);
+}
 
 /**
  * Ekstrak semua Discord user ID (dari mention <@id> / <@!id> atau ID angka langsung)
@@ -172,12 +191,17 @@ function buildRoomWelcomeButtons(channelId) {
             .setCustomId(`private_room_invite:${channelId}`)
             .setLabel('Undang Member')
             .setEmoji('➕')
-            .setStyle(ButtonStyle.Primary)
+            .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+            .setCustomId(`private_room_rename:${channelId}`)
+            .setLabel('Ubah Nama')
+            .setEmoji('✏️')
+            .setStyle(ButtonStyle.Secondary)
     );
 }
 
 /**
- * Tangani interaksi tombol & dropdown undang member private room secara persisten.
+ * Tangani interaksi tombol, dropdown, & modal private room secara persisten.
  * @param {import('discord.js').Interaction} interaction
  * @returns {Promise<boolean>} true jika interaksi ditangani oleh handler ini
  */
@@ -211,6 +235,115 @@ async function handlePrivateRoomComponentInteraction(interaction) {
             components: [buildInviteSelectRow(channelId)],
             ephemeral: true
         });
+        return true;
+    }
+
+    if (interaction.isButton() && interaction.customId.startsWith('private_room_rename:')) {
+        const channelId = interaction.customId.split(':')[1];
+        const guild = interaction.guild;
+        if (!guild) return true;
+
+        const targetChannel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+        if (!targetChannel) {
+            await interaction.reply({ content: '❌ Private channel ini sudah tidak ditemukan.', ephemeral: true });
+            return true;
+        }
+
+        const { roleId, roomData } = resolvePrivateRoomRole(guild, targetChannel);
+        if (!roleId) {
+            await interaction.reply({ content: '❌ Data role private room tidak ditemukan.', ephemeral: true });
+            return true;
+        }
+
+        if (!hasPrivateRoomPermission(interaction.member, roleId, roomData)) {
+            await interaction.reply({ content: '❌ Kamu tidak memiliki izin untuk mengubah nama room ini.', ephemeral: true });
+            return true;
+        }
+
+        const modal = new ModalBuilder()
+            .setCustomId(`private_room_rename_modal:${channelId}`)
+            .setTitle('Ubah Nama Private Room');
+
+        const nameInput = new TextInputBuilder()
+            .setCustomId('new_channel_name')
+            .setLabel('Nama Channel Baru')
+            .setStyle(TextInputStyle.Short)
+            .setPlaceholder('contoh: diskusi-proyek')
+            .setValue(targetChannel.name)
+            .setMinLength(1)
+            .setMaxLength(100)
+            .setRequired(true);
+
+        modal.addComponents(new ActionRowBuilder().addComponents(nameInput));
+        await interaction.showModal(modal);
+        return true;
+    }
+
+    if (interaction.isModalSubmit() && interaction.customId.startsWith('private_room_rename_modal:')) {
+        const channelId = interaction.customId.split(':')[1];
+        const guild = interaction.guild;
+        if (!guild) return true;
+
+        const targetChannel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+        if (!targetChannel) {
+            await interaction.reply({ content: '❌ Private channel ini sudah tidak ditemukan.', ephemeral: true });
+            return true;
+        }
+
+        const { roleId, roomData } = resolvePrivateRoomRole(guild, targetChannel);
+        if (!roleId) {
+            await interaction.reply({ content: '❌ Data role private room tidak ditemukan.', ephemeral: true });
+            return true;
+        }
+
+        if (!hasPrivateRoomPermission(interaction.member, roleId, roomData)) {
+            await interaction.reply({ content: '❌ Kamu tidak memiliki izin untuk mengubah nama room ini.', ephemeral: true });
+            return true;
+        }
+
+        const botMember = guild.members.me;
+        if (!botMember.permissions.has(PermissionFlagsBits.ManageChannels)) {
+            await interaction.reply({ content: '❌ Bot memerlukan izin **Manage Channels** untuk mengubah nama channel.', ephemeral: true });
+            return true;
+        }
+
+        const rawName = interaction.fields.getTextInputValue('new_channel_name');
+        const cleanName = sanitizeChannelName(rawName);
+        if (!cleanName) {
+            await interaction.reply({
+                content: '❌ Nama channel tidak valid! Gunakan huruf, angka, tanda hubung (`-`), atau garis bawah (`_`).',
+                ephemeral: true
+            });
+            return true;
+        }
+
+        if (cleanName === targetChannel.name) {
+            await interaction.reply({
+                content: `ℹ️ Nama channel saat ini sudah \`${targetChannel.name}\`.`,
+                ephemeral: true
+            });
+            return true;
+        }
+
+        await interaction.deferReply({ ephemeral: true });
+
+        try {
+            const oldName = targetChannel.name;
+            await targetChannel.setName(cleanName, `Nama private room diubah oleh ${interaction.user.tag}`);
+
+            await targetChannel.send({
+                content: `✏️ Nama channel diubah dari \`${oldName}\` menjadi **#${cleanName}** oleh <@${interaction.user.id}>.`
+            }).catch(() => {});
+
+            await interaction.editReply({
+                content: `✅ Nama channel berhasil diubah menjadi **#${cleanName}**!`
+            });
+        } catch (err) {
+            console.error('Gagal mengubah nama private room:', err);
+            await interaction.editReply({
+                content: `❌ Gagal mengubah nama channel: ${err.message}`
+            });
+        }
         return true;
     }
 
@@ -280,6 +413,7 @@ async function handlePrivateRoomComponentInteraction(interaction) {
 }
 
 module.exports = {
+    sanitizeChannelName,
     parseUserIdsFromText,
     resolvePrivateRoomRole,
     hasPrivateRoomPermission,
