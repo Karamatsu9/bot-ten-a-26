@@ -14,6 +14,7 @@ const {
     parseUserIdsFromText,
     resolvePrivateRoomRole,
     hasPrivateRoomPermission,
+    buildOwnerOnlyError,
     addMembersToPrivateRoom,
     formatMemberMentions,
     buildInviteSelectRow,
@@ -64,7 +65,7 @@ module.exports = {
         )
         .addSubcommand(sub =>
             sub.setName('rename')
-                .setDescription('Ubah nama channel private room ini')
+                .setDescription('Ubah nama channel private room ini (khusus pemilik room)')
                 .addStringOption(opt =>
                     opt.setName('name')
                         .setDescription('Nama baru untuk channel private room')
@@ -74,7 +75,7 @@ module.exports = {
         )
         .addSubcommand(sub =>
             sub.setName('invite')
-                .setDescription('Undang member tambahan ke private room ini')
+                .setDescription('Undang member tambahan ke private room ini (khusus pemilik room)')
                 .addStringOption(opt =>
                     opt.setName('members')
                         .setDescription('Mention atau ID member yang ingin diundang (opsional, bisa pilih lewat menu)')
@@ -83,7 +84,7 @@ module.exports = {
         )
         .addSubcommand(sub =>
             sub.setName('delete')
-                .setDescription('Hapus private room ini beserta role privatnya')
+                .setDescription('Hapus private room ini beserta role privatnya (khusus pemilik room)')
         ),
 
     async execute(interaction) {
@@ -216,7 +217,9 @@ async function handleCreate(interaction, guild) {
             .setDescription(
                 `Halo <@&${role.id}>! Private channel berhasil dibuat.\n` +
                 `Channel ini hanya dapat dilihat oleh member yang memiliki role **${roleName}**.\n\n` +
+                `👑 **Pemilik Room:** <@${interaction.user.id}>\n` +
                 `👥 **Anggota Room Saat Ini (${addedMembers.length}):**\n${formatMemberMentions(addedMembers, '\n', 2500)}\n\n` +
+                `*(Hanya pemilik room yang dapat mengundang member, mengubah nama, atau menghapus room ini.)*\n` +
                 `➕ Klik tombol **Undang Member** di bawah atau pakai \`/private-room invite\` untuk menambah member.\n` +
                 `✏️ Klik tombol **Ubah Nama** atau pakai \`/private-room rename\` untuk mengganti nama channel.\n\n` +
                 `⚠️ **Peringatan Penting:**\nJika urusan sudah selesai, silakan hapus room ini menggunakan command:\n` +
@@ -275,7 +278,7 @@ async function handleRename(interaction, guild) {
 
     if (!hasPrivateRoomPermission(interaction.member, roleId, roomData)) {
         return interaction.reply({
-            content: '❌ Kamu tidak memiliki izin untuk mengubah nama private room ini.',
+            content: buildOwnerOnlyError('mengubah nama', roomData),
             ephemeral: true
         });
     }
@@ -340,7 +343,7 @@ async function handleInvite(interaction, guild) {
 
     if (!hasPrivateRoomPermission(interaction.member, roleId, roomData)) {
         return interaction.reply({
-            content: '❌ Kamu tidak memiliki izin untuk mengundang member ke private room ini.',
+            content: buildOwnerOnlyError('mengundang member ke', roomData),
             ephemeral: true
         });
     }
@@ -422,7 +425,7 @@ async function handleDelete(interaction, guild) {
 
     if (!hasPrivateRoomPermission(interaction.member, targetRoleId, roomData)) {
         return interaction.reply({
-            content: '❌ Kamu tidak memiliki izin untuk menghapus private room ini.',
+            content: buildOwnerOnlyError('menghapus', roomData),
             ephemeral: true
         });
     }
@@ -468,7 +471,7 @@ async function handleDelete(interaction, guild) {
 
         if (!hasPrivateRoomPermission(btnInteraction.member, targetRoleId, roomData)) {
             return btnInteraction.reply({
-                content: '❌ Kamu tidak memiliki izin untuk membatalkan penghapusan private room ini.',
+                content: buildOwnerOnlyError('membatalkan penghapusan', roomData),
                 ephemeral: true
             });
         }

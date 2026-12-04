@@ -79,20 +79,34 @@ function resolvePrivateRoomRole(guild, channel) {
 }
 
 /**
- * Cek apakah member berhak mengelola/mengundang ke private room.
+ * Cek apakah member berhak mengelola/mengubah private room.
+ * Hanya pemilik/pembuat room (creatorId) yang diizinkan.
  * @param {import('discord.js').GuildMember} member
- * @param {string} targetRoleId
+ * @param {string} _targetRoleId
  * @param {object|null} roomData
  * @returns {boolean}
  */
-function hasPrivateRoomPermission(member, targetRoleId, roomData) {
+function hasPrivateRoomPermission(member, _targetRoleId, roomData) {
     if (!member) return false;
-    const hasRole = targetRoleId ? member.roles.cache.has(targetRoleId) : false;
-    const isCreator = Boolean(roomData && roomData.creatorId === member.id);
-    const isAdmin =
+    if (roomData && roomData.creatorId) {
+        return roomData.creatorId === member.id;
+    }
+    // Fallback hanya jika room lama belum memiliki data creatorId di storage
+    return (
         member.permissions.has(PermissionFlagsBits.Administrator) ||
-        member.permissions.has(PermissionFlagsBits.ManageChannels);
-    return hasRole || isCreator || isAdmin;
+        member.permissions.has(PermissionFlagsBits.ManageChannels)
+    );
+}
+
+/**
+ * Buat pesan penolakan yang menyebutkan pemilik room jika tersedia.
+ * @param {string} actionLabel
+ * @param {object|null} roomData
+ * @returns {string}
+ */
+function buildOwnerOnlyError(actionLabel, roomData) {
+    const ownerMention = roomData && roomData.creatorId ? ` (<@${roomData.creatorId}>)` : '';
+    return `❌ Hanya pemilik/pembuat room${ownerMention} yang dapat ${actionLabel} private room ini.`;
 }
 
 /**
@@ -224,7 +238,7 @@ async function handlePrivateRoomComponentInteraction(interaction) {
         }
 
         if (!hasPrivateRoomPermission(interaction.member, roleId, roomData)) {
-            await interaction.reply({ content: '❌ Kamu tidak memiliki izin untuk mengundang member ke room ini.', ephemeral: true });
+            await interaction.reply({ content: buildOwnerOnlyError('mengundang member ke', roomData), ephemeral: true });
             return true;
         }
 
@@ -256,7 +270,7 @@ async function handlePrivateRoomComponentInteraction(interaction) {
         }
 
         if (!hasPrivateRoomPermission(interaction.member, roleId, roomData)) {
-            await interaction.reply({ content: '❌ Kamu tidak memiliki izin untuk mengubah nama room ini.', ephemeral: true });
+            await interaction.reply({ content: buildOwnerOnlyError('mengubah nama', roomData), ephemeral: true });
             return true;
         }
 
@@ -297,7 +311,7 @@ async function handlePrivateRoomComponentInteraction(interaction) {
         }
 
         if (!hasPrivateRoomPermission(interaction.member, roleId, roomData)) {
-            await interaction.reply({ content: '❌ Kamu tidak memiliki izin untuk mengubah nama room ini.', ephemeral: true });
+            await interaction.reply({ content: buildOwnerOnlyError('mengubah nama', roomData), ephemeral: true });
             return true;
         }
 
@@ -367,7 +381,7 @@ async function handlePrivateRoomComponentInteraction(interaction) {
         }
 
         if (!hasPrivateRoomPermission(interaction.member, roleId, roomData)) {
-            await interaction.editReply({ content: '❌ Kamu tidak memiliki izin untuk mengundang member ke room ini.' });
+            await interaction.editReply({ content: buildOwnerOnlyError('mengundang member ke', roomData) });
             return true;
         }
 
@@ -417,6 +431,7 @@ module.exports = {
     parseUserIdsFromText,
     resolvePrivateRoomRole,
     hasPrivateRoomPermission,
+    buildOwnerOnlyError,
     addMembersToPrivateRoom,
     formatMemberMentions,
     buildInviteSelectRow,
