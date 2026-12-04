@@ -95,8 +95,10 @@ function buildHelpPages(prefix) {
                 {
                     name: 'Private Text Channel',
                     value:
-                        '• `/create-private-channel` — Buat private text channel baru & undang member tanpa batas jumlah\n' +
-                        '• `/delete-private-channel` — Hapus private room beserta role-nya dengan jeda konfirmasi **10 detik** & tombol **Batalkan Penghapusan** *(dijalankan di dalam channel room)*\n' +
+                        '• `/private-room create [name] [members]` — Buat private text channel baru & undang member tanpa batas jumlah\n' +
+                        '• `/private-room rename <name>` — Ubah nama channel private room *(khusus pemilik room, bisa juga lewat tombol **Ubah Nama**)*\n' +
+                        '• `/private-room invite [members]` — Undang member tambahan ke private room *(khusus pemilik room, bisa juga lewat tombol **Undang Member**)*\n' +
+                        '• `/private-room delete` — Hapus private room beserta role-nya dengan jeda konfirmasi **10 detik** & tombol **Batalkan Penghapusan** *(khusus pemilik room)*\n' +
                         '• `/set-private-category` — Atur kategori Discord tempat private channel dibuat *(Moderator/Admin)*'
                 },
                 {
